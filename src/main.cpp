@@ -11,6 +11,7 @@
 #include "esp_heap_caps.h"
 #include "esp_task_wdt.h"
 #include "esp_wifi.h"
+#include "orca_boot.h"
 #include <functional>
 #include <string>
 #include <vector>
@@ -501,6 +502,7 @@ void setup() {
     begin_storage();
     RAM_LOG("after-storage"); // bruceConfig/bruceConfigPins loaded from FS
     begin_tft();
+    playOrcaBootAnimation(0x05FF, "FROST // ORCA");
     init_clock();
     init_led();
     RAM_LOG("after-tft-clock-led");
@@ -548,7 +550,7 @@ void setup() {
 #if !defined(USE_DUMMY_TFT)
     bruceConfig.openThemeFile(bruceConfig.themeFS(), bruceConfig.themePath, false);
     if (!bruceConfig.instantBoot) {
-        boot_screen_anim();
+        // boot_screen_anim();
         startup_sound();
     }
     if (bruceConfig.wifiAtStartup) {

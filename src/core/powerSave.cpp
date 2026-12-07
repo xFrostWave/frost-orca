@@ -1,4 +1,5 @@
 #include "powerSave.h"
+#include "../orca_boot.h"
 #include "display.h"
 #include "settings.h"
 
@@ -21,8 +22,11 @@ void checkPowerSaveTime() {
     int dimmerSetMs = bruceConfig.dimmerSet * 1000;
 
     if (elapsed >= dimmerSetMs && !dimmer && !isSleeping) {
-        dimmer = true;
-        setBrightness(startDimmerBright, false);
+        runOrcaScreensaver(0x05FF); // Süre dolduğunda Chibi Orca ekran koruyucuyu başlatır
+        previousMillis = millis();  // Tuşa basıldığında bekleme süresini sıfırlar
+        wakeUpScreen();             // Ekran parlaklığını geri açar
+        tft.fillScreen(bruceConfig.bgColor);
+
     } else if (elapsed >= (dimmerSetMs + SCREEN_OFF_DELAY) && !isScreenOff && !isSleeping) {
         isScreenOff = true;
         fadeOutScreen(startDimmerBright);

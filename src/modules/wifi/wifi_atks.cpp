@@ -16,6 +16,7 @@
 #include "esp_wifi.h"
 #include "evil_portal.h"
 #include "karma_attack.h"
+#include "orca_sonar.h"
 #include "sniffer.h"
 #include "vector"
 #include <Arduino.h>
@@ -261,6 +262,7 @@ void wifi_atk_menu() {
         {"Beacon SPAM",     [=]() { beaconAttack(); }      },
         {"Deauth Flood",    [=]() { deauthFloodAttack(); } },
         {"Enhanced Deauth", [=]() { enhancedDeauthMenu(); }},
+        {"Orca Sonar",      [=]() { runOrcaSonar(); }      },
     };
     addOptionToMainMenu();
     loopOptions(options);
