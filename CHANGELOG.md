@@ -2,6 +2,13 @@
 
 All notable changes to **Frost // Orca Bruce** will be documented in this file.
 
+## [v1.1.0] - 2026-12-08
+
+### Added
+- **3 Sensitivity Presets (`LOW / MED / HIGH`)**: Long-press `GPIO 14` in `1D-CSI` mode to cycle deadzone and gain presets on the fly, with a persistent `[LOW]/[MED]/[HI]` top-bar indicator and bottom-bar status notification.
+- **Instant Re-Calibration**: Long-press `GPIO 0` in `1D-CSI` mode to re-measure the ambient RF noise floor without exiting Orca Sonar.
+- **Frost-Orca Layered Wave & Peak-Hold Trail**: Added smooth envelope filtering, 3-tier ocean-cyan to soft ice-white symmetric column shading, and a decaying Peak-Hold contour with differential redraws (`320x170` flicker-free).
+
 ## [v1.0.0] - 2026-12-08
 
 ### Added

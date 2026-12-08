@@ -94,13 +94,19 @@ static int orcaRate = 0;
 static float orcaDeadzone = 0.0f;
 static float orcaGain = 0.0f;
 static int orcaScore = 0;
+static uint8_t orcaSens = 1; // 0 = LOW, 1 = MED (varsayilan), 2 = HIGH
+static uint32_t orcaToastUntil = 0;
+static int orcaToastState = 0;
 
 // Grafik
 static int8_t orcaColH[ORCA_COLS];
+static int8_t orcaPeakH[ORCA_COLS];
+static uint8_t orcaPeakHold[ORCA_COLS];
 static int8_t orcaDrawnH[ORCA_COLS];
+static int8_t orcaDrawnPeak[ORCA_COLS];
 
 // UI onbellegi
-static int orcaTopCh = -1, orcaTopRate = -1, orcaTopMode = -1;
+static int orcaTopCh = -1, orcaTopRate = -1, orcaTopMode = -1, orcaTopSens = -1;
 static int orcaBotState = -1, orcaBotScore = -1, orcaBotMode = -1;
 
 // Radar
@@ -129,7 +135,9 @@ struct OrcaBtn {
     uint8_t pin;
     bool stable;
     bool raw;
+    bool longFired;
     uint32_t t;
+    uint32_t downAt;
 };
 
 // ---------------------------------------------------------------- Yardimcilar
@@ -152,7 +160,8 @@ static void orcaWaitRelease(uint8_t pin) {
     while (digitalRead(pin) == LOW && (millis() - t) < 1500) delay(10);
 }
 
-static bool orcaBtnPressed(OrcaBtn &b, uint32_t now) {
+// Donus: 0 = yok, 1 = kisa basma (birakinca), 2 = uzun basma (basili tutarken tek sefer)
+static uint8_t orcaBtnPoll(OrcaBtn &b, uint32_t now, uint32_t holdMs = 550) {
     bool r = (digitalRead(b.pin) == LOW);
     if (r != b.raw) {
         b.raw = r;
@@ -160,9 +169,19 @@ static bool orcaBtnPressed(OrcaBtn &b, uint32_t now) {
     }
     if ((now - b.t) > 30 && r != b.stable) {
         b.stable = r;
-        if (r) return true;
+        if (r) {
+            b.downAt = now;
+            b.longFired = false;
+        } else {
+            if (!b.longFired) return 1;
+            b.longFired = false;
+        }
     }
-    return false;
+    if (b.stable && !b.longFired && (now - b.downAt) >= holdMs) {
+        b.longFired = true;
+        return 2;
+    }
+    return 0;
 }
 
 // ---------------------------------------------------------------- CSI callback
@@ -533,36 +552,64 @@ static void orcaClearGraphArea() { tft.fillRect(0, 21, 320, 125, TFT_BLACK); }
 static void orcaDrawColumn(int i) {
     const int x = ORCA_GX + i * 4;
     int h = orcaColH[i];
+    int pk = orcaPeakH[i];
+    if (h > ORCA_HMAX) h = ORCA_HMAX;
+    if (pk > ORCA_HMAX) pk = ORCA_HMAX;
+
+    const uint16_t cGrid = orcaDim(orcaPri, 2);
+    const uint16_t cMid = orcaDim(orcaPri, 1);
+    const uint16_t cCore = 0xDFDF; // Yumusak buz-beyazi
+
     tft.fillRect(x, ORCA_GY0, 4, ORCA_GH, TFT_BLACK);
-    if (h <= 0) {
-        uint16_t d = orcaDim(orcaPri, 2);
-        tft.drawFastHLine(x, ORCA_CY, 4, d);
-        if ((i & 3) == 0) {
-            tft.drawPixel(x + 1, ORCA_CY - 20, d);
-            tft.drawPixel(x + 1, ORCA_CY + 20, d);
-            tft.drawPixel(x + 1, ORCA_CY - 40, d);
-            tft.drawPixel(x + 1, ORCA_CY + 40, d);
-        }
-    } else {
-        uint16_t body;
-        if (h < 20) body = orcaDim(orcaPri, 1);
-        else if (h < 40) body = orcaPri;
-        else body = TFT_WHITE;
-        tft.fillRect(x, ORCA_CY - h, 3, 2 * h + 1, body);
-        tft.drawFastHLine(x, ORCA_CY - h, 3, TFT_WHITE);
-        tft.drawFastHLine(x, ORCA_CY + h, 3, TFT_WHITE);
+
+    if ((i & 3) == 0) {
+        tft.drawPixel(x + 1, ORCA_CY - 20, cGrid);
+        tft.drawPixel(x + 1, ORCA_CY + 20, cGrid);
+        tft.drawPixel(x + 1, ORCA_CY - 40, cGrid);
+        tft.drawPixel(x + 1, ORCA_CY + 40, cGrid);
     }
+
+    if (h <= 0) {
+        tft.drawFastHLine(x, ORCA_CY, 4, cGrid);
+    } else {
+        tft.fillRect(x, ORCA_CY - h, 3, 2 * h + 1, cMid);
+        int hMid = (h * 2) / 3;
+        if (hMid >= 1) {
+            tft.fillRect(x, ORCA_CY - hMid, 3, 2 * hMid + 1, orcaPri);
+        }
+        int hCore = h / 4;
+        if (h >= 16 && hCore >= 1) {
+            tft.fillRect(x, ORCA_CY - hCore, 3, 2 * hCore + 1, cCore);
+        } else {
+            tft.drawFastHLine(x, ORCA_CY, 3, orcaPri);
+        }
+        uint16_t tipCol = (h >= 34) ? cCore : orcaPri;
+        tft.drawFastHLine(x, ORCA_CY - h, 3, tipCol);
+        tft.drawFastHLine(x, ORCA_CY + h, 3, tipCol);
+        tft.drawPixel(x + 3, ORCA_CY, cGrid);
+    }
+
+    if (pk > h + 1 && pk <= ORCA_HMAX) {
+        uint16_t pkCol = (pk >= 36) ? cCore : orcaPri;
+        tft.drawFastHLine(x, ORCA_CY - pk, 3, pkCol);
+        tft.drawFastHLine(x, ORCA_CY + pk, 3, pkCol);
+    }
+
     orcaDrawnH[i] = (int8_t)h;
+    orcaDrawnPeak[i] = (int8_t)pk;
 }
 
 static void orcaRedrawColumns() {
     for (int i = 0; i < ORCA_COLS; i++) {
-        if (orcaDrawnH[i] != orcaColH[i]) orcaDrawColumn(i);
+        if (orcaDrawnH[i] != orcaColH[i] || orcaDrawnPeak[i] != orcaPeakH[i]) orcaDrawColumn(i);
     }
 }
 
 static void orcaInvalidateColumns() {
-    for (int i = 0; i < ORCA_COLS; i++) orcaDrawnH[i] = -1;
+    for (int i = 0; i < ORCA_COLS; i++) {
+        orcaDrawnH[i] = -1;
+        orcaDrawnPeak[i] = -1;
+    }
 }
 
 static void orcaTopBar(bool full) {
@@ -571,41 +618,58 @@ static void orcaTopBar(bool full) {
         tft.setTextDatum(TL_DATUM);
         tft.setTextSize(2);
         tft.setTextColor(orcaPri, TFT_BLACK);
-        tft.drawString(orcaMode == 0 ? "ORCA SONAR [1D-CSI]" : "ORCA SONAR [2D-MAP]", 4, 2);
+        tft.drawString(orcaMode == 0 ? "ORCA SONAR [1D]" : "ORCA SONAR [2D]", 4, 2);
         tft.drawFastHLine(0, 20, 320, orcaDim(orcaPri, 1));
         tft.drawFastHLine(0, 146, 320, orcaDim(orcaPri, 1));
         orcaTopMode = orcaMode;
         orcaTopCh = -1;
+        orcaTopSens = -1;
     }
     int ch = orcaChList[orcaChIdx];
-    if (ch != orcaTopCh || orcaRate != orcaTopRate) {
-        char buf[24];
-        snprintf(buf, sizeof(buf), "CH:%02d  %2dp/s", ch, orcaRate);
-        tft.fillRect(236, 0, 84, 20, TFT_BLACK);
+    int sensKey = (orcaMode == 0) ? (int)orcaSens : -2;
+    if (ch != orcaTopCh || orcaRate != orcaTopRate || sensKey != orcaTopSens) {
+        static const char *sTag[3] = {"LOW", "MED", "HI"};
+        char buf[28];
+        if (orcaMode == 0) {
+            uint8_t si = (orcaSens <= 2) ? orcaSens : 1;
+            snprintf(buf, sizeof(buf), "[%s] CH:%02d %2dp/s", sTag[si], ch, orcaRate);
+        } else {
+            snprintf(buf, sizeof(buf), "CH:%02d  %2dp/s", ch, orcaRate);
+        }
+        tft.fillRect(192, 0, 128, 20, TFT_BLACK);
         tft.setTextDatum(TL_DATUM);
         tft.setTextSize(1);
         tft.setTextColor(orcaPri, TFT_BLACK);
         tft.drawString(buf, 320 - tft.textWidth(buf) - 4, 6);
         orcaTopCh = ch;
         orcaTopRate = orcaRate;
+        orcaTopSens = sensKey;
     }
 }
 
 static void orcaBottomBar(int state, int score) {
     if (state == orcaBotState && score == orcaBotScore && orcaMode == orcaBotMode) return;
-    static const char *labels[7] = {
+    static const char *labels[11] = {
         "[CALIBRATING...]",
         "[CALM // IDLE]",
         "[RIPPLE // MOTION]",
         "[SURGE // DETECT!]",
         "[NO SENSOR]",
         "[SENSOR // CLEAR]",
-        "[TARGET // LOCK]"
+        "[TARGET // LOCK]",
+        "[SENS // LOW]",
+        "[SENS // MED]",
+        "[SENS // HIGH]",
+        "[RE-CALIBRATE]"
     };
-    static const uint16_t colors[7] = {0xFFE0, 0x0000, 0x0000, 0xFD20, 0x7BEF, 0x0000, 0xF800};
+    static const uint16_t colors[11] = {
+        0xFFE0, 0x0000, 0x0000, 0xFD20, 0x7BEF, 0x0000, 0xF800,
+        0x7BEF, 0x0000, 0xFFE0, 0xFFE0
+    };
+    if (state < 0 || state > 10) state = 1;
     uint16_t col = colors[state];
     if (state == 1 || state == 5) col = orcaDim(orcaPri, 0);
-    else if (state == 2) col = orcaPri;
+    else if (state == 2 || state == 8) col = orcaPri;
 
     tft.fillRect(0, 147, 320, 23, TFT_BLACK);
     tft.setTextDatum(TL_DATUM);
@@ -742,6 +806,8 @@ static void orcaResetCalib(uint32_t now) {
 
 static void orcaClearGraphState() {
     memset(orcaColH, 0, sizeof(orcaColH));
+    memset(orcaPeakH, 0, sizeof(orcaPeakH));
+    memset(orcaPeakHold, 0, sizeof(orcaPeakHold));
     orcaInvalidateColumns();
     if (orcaMode == 0) orcaClearGraphArea();
 }
@@ -850,15 +916,20 @@ static void orcaEngineTick(uint32_t now) {
             orcaScore = 0;
             orcaShown = 0.0f;
         } else {
-            float dz = orcaNoise * 1.45f + 160.0f;
+            static const float kDzMult[3] = {1.85f, 1.60f, 1.35f};
+            static const float kDzAdd[3] = {280.0f, 210.0f, 135.0f};
+            static const float kGainSc[3] = {0.80f, 0.95f, 1.15f};
+            const uint8_t si = (orcaSens <= 2) ? orcaSens : 1;
+
+            float dz = orcaNoise * kDzMult[si] + kDzAdd[si];
             if (cnt) {
                 if (orcaVsm < orcaNoise) orcaNoise += (orcaVsm - orcaNoise) * 0.125f;
                 else if (orcaVsm < dz) orcaNoise += (orcaVsm - orcaNoise) / 256.0f;
                 else if (orcaMotionSince && (now - orcaMotionSince) > 6000 && orcaShown < 300.0f)
                     orcaNoise += (orcaVsm - orcaNoise) / 48.0f;
             }
-            orcaDeadzone = orcaNoise * 1.45f + 160.0f;
-            orcaGain = 1000.0f / (orcaNoise * 4.0f + 900.0f);
+            orcaDeadzone = orcaNoise * kDzMult[si] + kDzAdd[si];
+            orcaGain = (1000.0f / (orcaNoise * 4.0f + 900.0f)) * kGainSc[si];
             float s = orcaVsm - orcaDeadzone;
             float sc = (s > 0.0f) ? s * orcaGain : 0.0f;
             if (sc > 999.0f) sc = 999.0f;
@@ -883,8 +954,58 @@ static void orcaEngineTick(uint32_t now) {
         orcaShown = 0.0f;
     }
 
+    int prevLastH = orcaColH[ORCA_COLS - 1];
+    int prevLastPk = orcaPeakH[ORCA_COLS - 1];
+    uint8_t prevLastHold = orcaPeakHold[ORCA_COLS - 1];
+
     memmove(&orcaColH[0], &orcaColH[1], ORCA_COLS - 1);
-    orcaColH[ORCA_COLS - 1] = (int8_t)h;
+    memmove(&orcaPeakH[0], &orcaPeakH[1], ORCA_COLS - 1);
+    memmove(&orcaPeakHold[0], &orcaPeakHold[1], ORCA_COLS - 1);
+
+    // Eski sutunlarin Peak-Hold tepe izini yumusakca asagi suzdur
+    for (int i = 0; i < ORCA_COLS - 1; i++) {
+        if (orcaPeakH[i] > orcaColH[i]) {
+            if (orcaPeakHold[i] > 0) {
+                orcaPeakHold[i]--;
+            } else {
+                int dec = (orcaPeakH[i] - orcaColH[i] > 18) ? 2 : 1;
+                int np = (int)orcaPeakH[i] - dec;
+                if (np <= (int)orcaColH[i] || np < 3) np = orcaColH[i];
+                orcaPeakH[i] = (int8_t)np;
+            }
+        } else {
+            orcaPeakH[i] = orcaColH[i];
+        }
+    }
+
+    // Yeni sutun zarf yumusatmasi + kesintisiz Peak-Hold konturu
+    int smoothH = 0;
+    if (h == 0) {
+        smoothH = (prevLastH >= 5) ? (prevLastH / 3) : 0;
+    } else {
+        smoothH = (prevLastH + h * 2 + 1) / 3;
+        if (smoothH < 2) smoothH = 2;
+        if (smoothH > ORCA_HMAX) smoothH = ORCA_HMAX;
+    }
+    orcaColH[ORCA_COLS - 1] = (int8_t)smoothH;
+
+    if (smoothH >= prevLastPk) {
+        orcaPeakH[ORCA_COLS - 1] = (int8_t)smoothH;
+        orcaPeakHold[ORCA_COLS - 1] = 5;
+    } else {
+        int np = prevLastPk;
+        uint8_t nh = prevLastHold;
+        if (nh > 0) {
+            nh--;
+        } else {
+            int dec = (np - smoothH > 18) ? 2 : 1;
+            np -= dec;
+            if (np < smoothH || np < 3) np = smoothH;
+        }
+        orcaPeakH[ORCA_COLS - 1] = (int8_t)np;
+        orcaPeakHold[ORCA_COLS - 1] = nh;
+    }
+
     if (orcaMode == 0) orcaRedrawColumns();
 }
 
@@ -893,6 +1014,7 @@ static void orcaApplyFullUi() {
     orcaTopCh = -1;
     orcaTopRate = -1;
     orcaTopMode = -1;
+    orcaTopSens = -1;
     orcaBotState = -1;
     orcaBotScore = -1;
     orcaBotMode = -1;
@@ -941,8 +1063,13 @@ static void orcaResetAll() {
     orcaLastRatePkts = 0;
     orcaMotionSince = 0;
     orcaLowSince = 0;
+    if (orcaSens > 2) orcaSens = 1;
+    orcaToastUntil = 0;
+    orcaToastState = 0;
     memset(orcaColH, 0, sizeof(orcaColH));
-    for (int i = 0; i < ORCA_COLS; i++) orcaDrawnH[i] = -1;
+    memset(orcaPeakH, 0, sizeof(orcaPeakH));
+    memset(orcaPeakHold, 0, sizeof(orcaPeakHold));
+    orcaInvalidateColumns();
     orcaUartTgtMs = 0;
     orcaSensorSeenMs = 0;
     orcaNowMs = 0;
@@ -997,10 +1124,12 @@ inline void runOrcaSonar(uint16_t priColor = 0x05FF) {
     orcaLastRatePkts = orcaPktTotal;
     orcaNoise = 1000.0f;
     memset(orcaColH, 0, sizeof(orcaColH));
+    memset(orcaPeakH, 0, sizeof(orcaPeakH));
+    memset(orcaPeakHold, 0, sizeof(orcaPeakHold));
     orcaApplyFullUi();
 
-    OrcaBtn exitBtn = {ORCA_BTN_EXIT, false, false, now};
-    OrcaBtn modeBtn = {ORCA_BTN_MODE, false, false, now};
+    OrcaBtn exitBtn = {ORCA_BTN_EXIT, false, false, false, now, now};
+    OrcaBtn modeBtn = {ORCA_BTN_MODE, false, false, false, now, now};
     uint32_t nextTx = now + 50, nextTick = now + 60, nextRadar = now + 50;
 
     while (true) {
@@ -1014,10 +1143,24 @@ inline void runOrcaSonar(uint16_t priColor = 0x05FF) {
         }
         orcaClearFlags();
 
-        if (orcaBtnPressed(exitBtn, now)) break;
+        uint8_t evExit = orcaBtnPoll(exitBtn, now, 600);
+        if (evExit == 1 || (evExit == 2 && orcaMode != 0)) {
+            break;
+        } else if (evExit == 2 && orcaMode == 0) {
+            // GPIO 0 uzun basma: anlik yeniden kalibrasyon
+            orcaResetCalib(now);
+            orcaClearGraphState();
+            orcaRedrawColumns();
+            orcaToastState = 10;
+            orcaToastUntil = now + 600;
+            orcaBotState = -1;
+        }
 
-        if (orcaBtnPressed(modeBtn, now)) {
+        uint8_t evMode = orcaBtnPoll(modeBtn, now, 520);
+        if (evMode == 1 || (evMode == 2 && orcaMode != 0)) {
+            // GPIO 14 kisa basma: 1D-CSI <-> 2D-MAP gecisi
             orcaMode = orcaMode ? 0 : 1;
+            orcaToastUntil = 0;
             orcaClearGraphArea();
             orcaInvalidateColumns();
             orcaRadarReset();
@@ -1025,6 +1168,17 @@ inline void runOrcaSonar(uint16_t priColor = 0x05FF) {
             if (orcaMode == 1) orcaUartBegin();
             else orcaUartEnd();
             orcaTopBar(true);
+        } else if (evMode == 2 && orcaMode == 0) {
+            // GPIO 14 uzun basma: MED -> LOW -> HIGH -> MED hassasiyet secimi
+            if (orcaSens == 1) orcaSens = 0;
+            else if (orcaSens == 0) orcaSens = 2;
+            else orcaSens = 1;
+            orcaShown = 0.0f;
+            orcaScore = 0;
+            orcaToastState = 7 + (int)orcaSens;
+            orcaToastUntil = now + 950;
+            orcaTopSens = -1;
+            orcaBotState = -1;
         }
 
         if ((int32_t)(now - nextTx) >= 0) {
@@ -1048,10 +1202,15 @@ inline void runOrcaSonar(uint16_t priColor = 0x05FF) {
         orcaTopBar(false);
         if (orcaMode == 0) {
             int st;
-            if (orcaCalibrating || !orcaLocked) st = 0;
-            else if (orcaScore == 0) st = 1;
-            else if (orcaScore < 300) st = 2;
-            else st = 3;
+            if (orcaToastUntil && (int32_t)(orcaToastUntil - now) > 0) {
+                st = orcaToastState;
+            } else {
+                orcaToastUntil = 0;
+                if (orcaCalibrating || !orcaLocked) st = 0;
+                else if (orcaScore == 0) st = 1;
+                else if (orcaScore < 300) st = 2;
+                else st = 3;
+            }
             orcaBottomBar(st, orcaCalibrating ? 0 : orcaScore);
         } else {
             orcaBottomBar(orcaRadState, orcaRadScore);
