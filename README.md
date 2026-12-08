@@ -121,7 +121,6 @@ pio run -e lilygo-t-display-s3 -t upload
 - [x] **`v1.0.0`** — Frost // Orca boot & screensaver, Orca Sonar `1D-CSI` passive Wi-Fi motion engine, `2D-MAP` radar UI & `HLK-LD2450` / `ESP-NOW` hooks.
 - [x] **`v1.1.0`** — Configurable sensitivity presets (`Low / Medium / High` deadzone), instant `GPIO 0` re-calibration & smoother Frost-Orca wave visualization with Peak-Hold trail.
 - [ ] **`v1.2.0`** — Sentry / Motion Alert mode with timestamped SD/LittleFS event logging and improved multi-entry CSI session recovery.
-- [ ] **`v2.0.0`** — Live hardware integration & testing with `HLK-LD2450` mmWave radar and multi-node ESP-NOW 2D tracking.
 
 ---
 
