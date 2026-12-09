@@ -37,12 +37,16 @@
 
 **FROST // ORCA** is a personalized ESP32-S3 firmware fork of [Bruce](https://github.com/pr3y/Bruce), purpose-built for the **LILYGO T-Display-S3** (`320x170` TFT, 16MB Flash, 8MB OPI PSRAM). It combines the full Bruce security toolkit with a custom **Frost // Orca** visual identity and a real-time **Wi-Fi CSI passive motion radar (`Orca Sonar`)**.
 
-### What's Inside (`v1.1.0`)
+### What's Inside (`v1.2.0`)
 - **Orca Sonar `[1D-CSI]`** (`WiFi -> Wifi Atks -> Orca Sonar`):
   - Passive motion sensing using ESP32-S3 **Wi-Fi Channel State Information (CSI)** — no external radar sensor required.
   - Processes 49 active HT20 subcarriers with AGC-normalized L1 differential math inside an `IRAM_ATTR` + FreeRTOS spinlock (`portMUX_TYPE`) callback.
-  - **3 Sensitivity Presets (`LOW / MED / HIGH`):** Long-press **`GPIO 14`** to switch deadzone presets on the fly (`LOW` for dead-flat calm baseline, `MED` balanced default, `HIGH` maximum sensitivity), with live `[LOW]/[MED]/[HI]` badge and instant **`GPIO 0` long-press Re-Calibration**.
-  - **Layered Frost-Orca Wave & Peak-Hold Trail:** Smoother envelope-filtered `320x170` waveform with ocean-to-ice-white gradient and floating *Peak-Hold* contour (`[CALM // IDLE]`, `[RIPPLE // MOTION]`, `[SURGE // DETECT!]`).
+  - **3 Sensitivity Presets (`LOW / MED / HI`):** Long-press **`GPIO 14`** to switch deadzone presets on the fly (`LOW` for dead-flat calm baseline, `MED` balanced default, `HIGH` maximum sensitivity), with live `[LOW]/[MED]/[HI]` badge and instant **`GPIO 0` long-press Re-Calibration**.
+  - **Layered Frost-Orca Wave, HUD & Peak-Hold:** Smoother envelope-filtered `320x170` waveform with ocean-to-ice-white gradient, corner HUD brackets, live RX pulse dot, and floating *Peak-Hold* contour (`[CALM // IDLE]`, `[RIPPLE // MOTION]`, `[SURGE // DETECT!]`).
+- **Orca Sentry (`SENTRY` Mode — 3rd Screen):**
+  - Cycle `GPIO 14` (`1D` → `2D` → `SENTRY`) to enter the live motion-alert dashboard featuring an animated **pixel-art Albino Frost Orca** mascot that reacts with sonar alert rings on motion surges.
+  - Automatically logs `[SURGE // DETECT!]` events with timestamp, channel, and score to **`/orca_sentry.log`** on **SD card** (or internal **LittleFS** fallback, 32 KB cap, 4s anti-spam cooldown) and displays the latest 6 events live.
+  - Long-press **`GPIO 0`** in `SENTRY` mode to clear `/orca_sentry.log` directly from the device.
 - **Orca Sonar `[2D-MAP]`**:
   - Press **`GPIO 14`** inside Orca Sonar to switch to the 180° polar radar view.
   - Built-in expansion hooks for **UART `HLK-LD2450` mmWave radar** (`GPIO 17/18 @ 256000 baud`) and **ESP-NOW** wireless target packets (`'O','R','C','A'` + `x_mm`, `y_mm`).
@@ -72,12 +76,16 @@ pio run -e lilygo-t-display-s3 -t upload
 
 **FROST // ORCA**, [Bruce](https://github.com/pr3y/Bruce) tabanlı olarak **LILYGO T-Display-S3** (`320x170` ekran, 16MB Flash, 8MB OPI PSRAM) için geliştirilmiş özel bir ESP32-S3 firmware projesidir. Bruce'un tüm standart araçlarına ek olarak özel **Frost // Orca** arayüz kimliği ve ek sensör gerektirmeyen **Wi-Fi CSI hareket algılama sonarı (`Orca Sonar`)** içerir.
 
-### Öne Çıkan Özellikler (`v1.1.0`)
+### Öne Çıkan Özellikler (`v1.2.0`)
 - **Orca Sonar `[1D-CSI]`** (`WiFi -> Wifi Atks -> Orca Sonar`):
   - ESP32-S3'ün dahili **Wi-Fi CSI** verisini kullanarak ek donanım olmadan ortamdaki hareketleri algılar.
   - `IRAM_ATTR` ve FreeRTOS `portMUX_TYPE` kritik bölge koruması içinde 49 aktif HT20 alt taşıyıcıyı AGC'den bağımsız L1 fark analiziyle işler.
-  - **3 Kademeli Hassasiyet (`LOW / MED / HIGH`):** **`GPIO 14`** tuşuna uzun basarak ölü bölgeyi anlık değiştirebilme (`LOW` sabit dururken düz `000`, `MED` dengeli varsayılan, `HIGH` maksimum hassasiyet) ve **`GPIO 0`** uzun basma ile çık-gir yapmadan **Anlık Yeniden Kalibrasyon**.
-  - **Akıcı Frost-Orca Dalga & Peak-Hold (Tepe İzi):** Yumuşatılmış dalga zarfı, katmanlı buz-okyanus renk geçişi ve dalga indikten sonra süzülerek sönen *Peak-Hold* tepe izi (`[CALM // IDLE]`, `[RIPPLE // MOTION]`, `[SURGE // DETECT!]`).
+  - **3 Kademeli Hassasiyet (`LOW / MED / HI`):** **`GPIO 14`** tuşuna uzun basarak ölü bölgeyi anlık değiştirebilme (`LOW` sabit dururken düz `000`, `MED` dengeli varsayılan, `HI` maksimum hassasiyet) ve **`GPIO 0`** uzun basma ile **Anlık Yeniden Kalibrasyon**.
+  - **Akıcı Frost-Orca Dalga, HUD & Peak-Hold:** Yumuşatılmış dalga zarfı, köşe HUD çerçevesi, canlı RX nabız noktası ve süzülerek sönen *Peak-Hold* tepe izi.
+- **Orca Sentry (`SENTRY` Nöbetçi Modu — 3. Ekran):**
+  - `GPIO 14` ile `1D` → `2D` → `SENTRY` geçişi yapıldığında canlı hareket şiddeti barı, son 6 olay tablosu ve harekette sonar alarm halkaları yayan **animasyonlu piksel Albino Frost Orca** maskotu çalışır.
+  - `[SURGE // DETECT!]` olaylarını zaman damgası, kanal ve skorla birlikte **SD karta** (yoksa dahili **LittleFS**'e `/orca_sentry.log` olarak, 32 KB limit ve 4 sn cooldown ile) kalıcı kaydeder.
+  - `SENTRY` ekranında **`GPIO 0`** uzun basma ile log dosyası tek tuşla temizlenebilir.
 - **Orca Sonar `[2D-MAP]`**:
   - Sonar içindeyken **`GPIO 14`** tuşuna basarak 180° kutup radarı görünümüne geçilebilir.
   - **`HLK-LD2450` UART mmWave radar** (`GPIO 17/18`, `256000 baud`) ve **ESP-NOW** harici sensör paketleri (`'O','R','C','A'` + `x_mm`, `y_mm`) için hazır genişleme kancası içerir.
@@ -108,9 +116,9 @@ pio run -e lilygo-t-display-s3 -t upload
 | :--- | :--- |
 | **LILYGO T-Display-S3** | ESP32-S3, 16MB Flash, 8MB OPI PSRAM, `320x170` ST7789 TFT |
 | **`GPIO 0` (Short / Kısa)** | Exit Orca Sonar / Çıkış & Geri |
-| **`GPIO 0` (Hold / Uzun)** | Instant Re-Calibration (`1D-CSI`) / Anlık Yeniden Kalibrasyon |
-| **`GPIO 14` (Short / Kısa)** | Toggle `1D-CSI` ↔ `2D-MAP` / Mod Geçişi |
-| **`GPIO 14` (Hold / Uzun)** | Cycle Sensitivity `MED → LOW → HIGH` / Hassasiyet Kademesi |
+| **`GPIO 0` (Hold / Uzun)** | `1D`: Instant Re-Calibration • `SENTRY`: Clear `/orca_sentry.log` |
+| **`GPIO 14` (Short / Kısa)** | Cycle `1D-CSI` → `2D-MAP` → `SENTRY` / Mod Geçişi |
+| **`GPIO 14` (Hold / Uzun)** | Cycle Sensitivity `MED → LOW → HI` (`1D` & `SENTRY`) |
 | **`GPIO 17` / `GPIO 18`** | Optional `HLK-LD2450` mmWave UART RX / TX (`256000 baud`) |
 
 ---
@@ -120,13 +128,13 @@ pio run -e lilygo-t-display-s3 -t upload
 
 - [x] **`v1.0.0`** — Frost // Orca boot & screensaver, Orca Sonar `1D-CSI` passive Wi-Fi motion engine, `2D-MAP` radar UI & `HLK-LD2450` / `ESP-NOW` hooks.
 - [x] **`v1.1.0`** — Configurable sensitivity presets (`Low / Medium / High` deadzone), instant `GPIO 0` re-calibration & smoother Frost-Orca wave visualization with Peak-Hold trail.
-- [ ] **`v1.2.0`** — Sentry / Motion Alert mode with timestamped SD/LittleFS event logging and improved multi-entry CSI session recovery.
+- [x] **`v1.2.0`** — `SENTRY` motion alert mode with animated Albino Frost Orca mascot, persistent SD/LittleFS `/orca_sentry.log` event logging, Frost HUD corners & RX pulse dot, and clean menu-return exit guard.
 
 ---
 
 ## Custom Files / Özelleştirilen Dosyalar
 
-- [`src/orca_sonar.h`](src/orca_sonar.h) — Wi-Fi CSI passive motion detection (`1D-CSI`) & 2D spatial radar (`2D-MAP`).
+- [`src/orca_sonar.h`](src/orca_sonar.h) — Wi-Fi CSI passive motion detection (`1D-CSI`), 2D spatial radar (`2D-MAP`), and `SENTRY` alert/logger mode.
 - [`src/orca_boot.h`](src/orca_boot.h) — Frost // Orca boot animation & Chibi Orca screensaver.
 - [`src/modules/wifi/wifi_atks.cpp`](src/modules/wifi/wifi_atks.cpp) — `Orca Sonar` menu integration under `WiFi -> Wifi Atks`.
 - [`src/main.cpp`](src/main.cpp) — Frost // Orca boot animation hook.

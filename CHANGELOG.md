@@ -2,6 +2,18 @@
 
 All notable changes to **Frost // Orca Bruce** will be documented in this file.
 
+## [v1.2.0] - 2026-12-09
+
+### Added
+- **Orca Sentry Mode (`SENTRY` — 3rd screen via `GPIO 14`)**:
+  - Live motion-alert dashboard with a horizontal signal-strength meter, event counter, peak score, and scrolling table of the latest 6 surge events.
+  - Animated **pixel-art Albino Frost Orca** mascot (`PROGMEM` 24x18 @ 2x) with rising frost bubbles while armed and expanding sonar alert rings + flashing HUD border on `[SURGE // LOGGED!]`.
+  - Persistent event logging to `/orca_sentry.log` on SD card (with automatic LittleFS fallback, 32 KB size cap, 4-second anti-spam cooldown, and `GPIO 0` long-press clear).
+- **Frost HUD Polish**: Added corner HUD brackets on `1D-CSI` and `SENTRY` views plus a live RX packet pulse indicator in the top bar.
+
+### Fixed
+- Set `returnToMenu = true` on Orca Sonar exit so `wifi_atk_menu()` does not automatically spawn the background `BruceAttack` AP upon leaving the module.
+
 ## [v1.1.0] - 2026-12-08
 
 ### Added

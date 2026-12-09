@@ -2,6 +2,7 @@
 #define ORCA_SONAR_H
 
 #include "core/powerSave.h"
+#include "core/sd_functions.h"
 #include <WiFi.h>
 #include <esp_idf_version.h>
 #include <esp_now.h>
@@ -12,6 +13,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 // ---------------------------------------------------------------- Ayarlar
 #ifndef ORCA_BTN_EXIT
@@ -40,6 +42,10 @@
 #define ORCA_RCX 160
 #define ORCA_RCY 144
 #define ORCA_RR 120
+#define ORCA_SENTRY_LOG "/orca_sentry.log"
+#define ORCA_SENTRY_MAX_BYTES 32768U
+#define ORCA_SENTRY_COOLDOWN_MS 4000U
+#define ORCA_SENTRY_SHOW 6
 
 // ---------------------------------------------------------------- Durum
 static portMUX_TYPE orcaMux = portMUX_INITIALIZER_UNLOCKED;
@@ -71,8 +77,68 @@ static uint8_t orcaProbeChPos = 0;
 static wifi_interface_t orcaTxIf = WIFI_IF_STA;
 
 static uint16_t orcaPri = 0x05FF;
-static uint8_t orcaMode = 0; // 0 = 1D-CSI, 1 = 2D-MAP
+static uint8_t orcaMode = 0; // 0 = 1D-CSI, 1 = 2D-MAP, 2 = SENTRY
 static bool orcaForceRedraw = false;
+
+// Sentry & HUD durumu
+static char orcaSentryLines[ORCA_SENTRY_SHOW][32];
+static uint8_t orcaSentryLineCnt = 0;
+static uint16_t orcaSentryTotal = 0;
+static int orcaSentryPeak = 0;
+static bool orcaSentryIsSd = false;
+static bool orcaSentryFsOk = false;
+static bool orcaSentryLoaded = false;
+static bool orcaSentryDirty = true;
+static uint32_t orcaSentryLastLogMs = 0;
+static uint32_t orcaSentryAlertUntil = 0;
+static bool orcaSentryPrevAlert = false;
+static int orcaSentryPrevBarW = -1;
+static uint8_t orcaSentryAnimStep = 0;
+static uint32_t orcaPulseLastPkts = 0;
+static bool orcaPulseLit = false;
+
+// 24x18 Piksel Albino Frost Orca (PROGMEM - 2x olcekte 48x36 cizilir)
+static const uint8_t orcaMiniBody[54] PROGMEM = {
+    0x00, 0x00, 0x00, // 0
+    0x00, 0x18, 0x00, // 1  Sirt yuzgeci ucu
+    0x00, 0x38, 0x00, // 2
+    0x00, 0x7C, 0x00, // 3
+    0x00, 0xFC, 0x00, // 4
+    0x03, 0xFF, 0x00, // 5  Kafa & sirt
+    0x0F, 0xFF, 0x80, // 6
+    0x3F, 0xFF, 0xC0, // 7
+    0x7F, 0xFF, 0xE0, // 8  Burun & govde
+    0x7F, 0xFF, 0xF0, // 9
+    0x3F, 0xFF, 0xF8, // 10
+    0x1F, 0xFF, 0xFC, // 11 Alt govde & kuyruk sapi
+    0x07, 0xEF, 0xFE, // 12 Yan yuzgec & kuyruk
+    0x03, 0xC3, 0xFE, // 13
+    0x03, 0x81, 0xFC, // 14
+    0x00, 0x00, 0xFC, // 15 Kuyruk ucu
+    0x00, 0x00, 0x38, // 16
+    0x00, 0x00, 0x00  // 17
+};
+
+static const uint8_t orcaMiniShade[54] PROGMEM = {
+    0x00, 0x00, 0x00, // 0
+    0x00, 0x00, 0x00, // 1
+    0x00, 0x08, 0x00, // 2
+    0x00, 0x1C, 0x00, // 3
+    0x00, 0x3C, 0x00, // 4
+    0x00, 0x7E, 0x00, // 5
+    0x00, 0x7F, 0x80, // 6
+    0x00, 0x3F, 0xC0, // 7
+    0x00, 0x0F, 0xE0, // 8
+    0x00, 0x07, 0xF0, // 9
+    0x00, 0x03, 0xF8, // 10
+    0x00, 0x01, 0xFC, // 11
+    0x03, 0xC0, 0xFE, // 12
+    0x03, 0xC0, 0xFE, // 13
+    0x03, 0x80, 0x7C, // 14
+    0x00, 0x00, 0x7C, // 15
+    0x00, 0x00, 0x18, // 16
+    0x00, 0x00, 0x00  // 17
+};
 
 // Sinyal isleme
 static bool orcaCalibrating = true;
@@ -546,8 +612,292 @@ static void orcaStopRadio() {
     delay(150);
 }
 
-// ---------------------------------------------------------------- Cizim
+// ---------------------------------------------------------------- Cizim & Sentry
 static void orcaClearGraphArea() { tft.fillRect(0, 21, 320, 125, TFT_BLACK); }
+
+static void orcaDrawHudCorners(uint16_t col) {
+    // 1D (x=8..311) ve SENTRY alaninin disinda kalan kose HUD parantezleri
+    tft.drawFastHLine(2, 22, 6, col);
+    tft.drawFastVLine(2, 22, 6, col);
+    tft.drawFastHLine(312, 22, 6, col);
+    tft.drawFastVLine(317, 22, 6, col);
+    tft.drawFastHLine(2, 144, 6, col);
+    tft.drawFastVLine(2, 139, 6, col);
+    tft.drawFastHLine(312, 144, 6, col);
+    tft.drawFastVLine(317, 139, 6, col);
+}
+
+static void orcaDrawRxPulse(bool active) {
+    uint16_t c = active ? 0xDFDF : orcaDim(orcaPri, 2);
+    tft.fillRect(186, 9, 3, 3, c);
+}
+
+static FS *orcaSentryFs(bool &isSd) {
+    if (sdcardMounted) {
+        isSd = true;
+        return &SD;
+    }
+    if (checkLittleFsSizeNM()) {
+        isSd = false;
+        return &LittleFS;
+    }
+    isSd = false;
+    return nullptr;
+}
+
+static void orcaFormatTime(char *out, size_t sz, uint32_t nowMs) {
+    time_t t = time(NULL);
+    if (t > 1700000000L) {
+        struct tm ti;
+        localtime_r(&t, &ti);
+        snprintf(out, sz, "%02d:%02d:%02d", ti.tm_hour, ti.tm_min, ti.tm_sec);
+    } else {
+        uint32_t s = nowMs / 1000U;
+        uint32_t h = (s / 3600U) % 100U;
+        uint32_t m = (s / 60U) % 60U;
+        uint32_t sec = s % 60U;
+        snprintf(out, sz, "U%02lu:%02lu:%02lu", (unsigned long)h, (unsigned long)m, (unsigned long)sec);
+    }
+}
+
+static void orcaSentryPushLine(const char *line) {
+    for (int i = ORCA_SENTRY_SHOW - 1; i > 0; i--) {
+        memcpy(orcaSentryLines[i], orcaSentryLines[i - 1], sizeof(orcaSentryLines[i]));
+    }
+    snprintf(orcaSentryLines[0], sizeof(orcaSentryLines[0]), "%s", line);
+    if (orcaSentryLineCnt < ORCA_SENTRY_SHOW) orcaSentryLineCnt++;
+}
+
+static void orcaSentryLoadLog() {
+    orcaSentryLineCnt = 0;
+    orcaSentryTotal = 0;
+    orcaSentryPeak = 0;
+    orcaSentryDirty = true;
+    orcaSentryLoaded = true;
+
+    FS *fs = orcaSentryFs(orcaSentryIsSd);
+    orcaSentryFsOk = (fs != nullptr);
+    if (!fs || !fs->exists(ORCA_SENTRY_LOG)) return;
+
+    File f = fs->open(ORCA_SENTRY_LOG, FILE_READ);
+    if (!f) return;
+
+    char buf[64];
+    int pos = 0;
+    while (f.available()) {
+        int ch = f.read();
+        if (ch < 0) break;
+        if (ch == '\r') continue;
+        if (ch == '\n' || pos >= (int)sizeof(buf) - 1) {
+            buf[pos] = '\0';
+            if (pos > 4) {
+                orcaSentryTotal++;
+                const char *sp = strstr(buf, "S:");
+                if (sp) {
+                    int sc = atoi(sp + 2);
+                    if (sc > orcaSentryPeak) orcaSentryPeak = sc;
+                }
+                orcaSentryPushLine(buf);
+            }
+            pos = 0;
+        } else {
+            buf[pos++] = (char)ch;
+        }
+    }
+    if (pos > 4) {
+        buf[pos] = '\0';
+        orcaSentryTotal++;
+        const char *sp = strstr(buf, "S:");
+        if (sp) {
+            int sc = atoi(sp + 2);
+            if (sc > orcaSentryPeak) orcaSentryPeak = sc;
+        }
+        orcaSentryPushLine(buf);
+    }
+    f.close();
+}
+
+static void orcaSentryLogEvent(uint32_t nowMs, int ch, int score) {
+    char tbuf[12];
+    orcaFormatTime(tbuf, sizeof(tbuf), nowMs);
+    orcaSentryTotal++;
+    if (score > orcaSentryPeak) orcaSentryPeak = score;
+
+    char line[32];
+    snprintf(line, sizeof(line), "#%02u %s C%02d S:%03d", (unsigned)(orcaSentryTotal % 100U), tbuf, ch, score);
+    orcaSentryPushLine(line);
+    orcaSentryDirty = true;
+
+    FS *fs = orcaSentryFs(orcaSentryIsSd);
+    orcaSentryFsOk = (fs != nullptr);
+    if (!fs) return;
+
+    if (fs->exists(ORCA_SENTRY_LOG)) {
+        File chk = fs->open(ORCA_SENTRY_LOG, FILE_READ);
+        bool tooBig = (chk && chk.size() >= ORCA_SENTRY_MAX_BYTES);
+        if (chk) chk.close();
+        if (tooBig) fs->remove(ORCA_SENTRY_LOG);
+    }
+
+    File f = fs->open(ORCA_SENTRY_LOG, FILE_APPEND);
+    if (!f) f = fs->open(ORCA_SENTRY_LOG, FILE_WRITE);
+    if (f) {
+        f.println(line);
+        f.close();
+    }
+}
+
+static void orcaSentryClearLog() {
+    FS *fs = orcaSentryFs(orcaSentryIsSd);
+    orcaSentryFsOk = (fs != nullptr);
+    if (fs && fs->exists(ORCA_SENTRY_LOG)) {
+        fs->remove(ORCA_SENTRY_LOG);
+    }
+    orcaSentryLineCnt = 0;
+    orcaSentryTotal = 0;
+    orcaSentryPeak = 0;
+    orcaSentryDirty = true;
+}
+
+static void orcaDrawMiniAlbinoOrca(int ox, int oy, bool alert) {
+    const uint16_t cBody = TFT_WHITE;
+    const uint16_t cShade = 0x9E7F; // Yumusak buz-mavisi golge
+    const uint16_t cEdge = alert ? 0xFD20 : orcaPri;
+    const uint16_t cEye = alert ? 0xF800 : orcaDim(orcaPri, 1);
+
+    // 2x olcekli 24x18 -> 48x36 piksel albino Orca (sinir: 236..312, 38..118)
+    for (int r = 0; r < 18; r++) {
+        for (int c = 0; c < 24; c++) {
+            uint8_t mask = (uint8_t)(0x80 >> (c & 7));
+            int idx = r * 3 + (c >> 3);
+            bool b = (pgm_read_byte(&orcaMiniBody[idx]) & mask) != 0;
+            if (!b) continue;
+            bool sh = (pgm_read_byte(&orcaMiniShade[idx]) & mask) != 0;
+
+            // Kenar kontrolu (parlak cyan / alarm konturu)
+            bool edge = (r == 0 || r == 17 || c == 0 || c == 23);
+            if (!edge) {
+                const int dr[4] = {-1, 1, 0, 0};
+                const int dc[4] = {0, 0, -1, 1};
+                for (int n = 0; n < 4; n++) {
+                    int nr = r + dr[n], nc = c + dc[n];
+                    uint8_t nm = (uint8_t)(0x80 >> (nc & 7));
+                    if ((pgm_read_byte(&orcaMiniBody[nr * 3 + (nc >> 3)]) & nm) == 0) {
+                        edge = true;
+                        break;
+                    }
+                }
+            }
+            uint16_t col = edge ? cEdge : (sh ? cShade : cBody);
+            tft.fillRect(ox + c * 2, oy + r * 2, 2, 2, col);
+        }
+    }
+    // Goz detayi
+    tft.fillRect(ox + 10, oy + 16, 2, 2, cEye);
+}
+
+static void orcaSentryDrawMascot(bool alert) {
+    // Sag panel: x = 234..314, y = 24..142
+    tft.fillRect(234, 24, 80, 118, TFT_BLACK);
+
+    tft.setTextDatum(TL_DATUM);
+    tft.setTextSize(1);
+    tft.setTextColor(alert ? 0xFD20 : orcaDim(orcaPri, 1), TFT_BLACK);
+    const char *st = orcaSentryFsOk ? (orcaSentryIsSd ? "LOG:SD" : "LOG:FS") : "LOG:--";
+    tft.drawString(st, 256, 27);
+
+    int bob = (orcaSentryAnimStep & 2) ? -2 : 1;
+    int ox = 250;
+    int oy = 60 + bob;
+
+    if (alert) {
+        uint16_t rCol = (orcaSentryAnimStep & 1) ? 0xF800 : 0xFD20;
+        tft.drawCircle(274, 77, 27, rCol);
+        tft.drawCircle(274, 77, 32, orcaDim(rCol, 1));
+    } else {
+        // Sakin modda yukselen minik buz kabarciklari
+        int b1y = 54 - (orcaSentryAnimStep % 4) * 3;
+        int b2y = 50 - ((orcaSentryAnimStep + 2) % 4) * 3;
+        tft.fillRect(246, b1y, 2, 2, orcaPri);
+        tft.fillRect(253, b2y, 2, 2, orcaDim(orcaPri, 1));
+    }
+
+    orcaDrawMiniAlbinoOrca(ox, oy, alert);
+
+    tft.setTextColor(alert ? 0xF800 : orcaPri, TFT_BLACK);
+    tft.drawString(alert ? "ALERT!" : "FROST", alert ? 256 : 259, 114);
+    tft.setTextColor(orcaDim(orcaPri, 1), TFT_BLACK);
+    tft.drawString("HOLD 0:CLR", 244, 128);
+}
+
+static void orcaSentryDrawFrame(uint32_t now, bool full) {
+    bool alert = (orcaSentryAlertUntil && (int32_t)(orcaSentryAlertUntil - now) > 0);
+    if (!alert) orcaSentryAlertUntil = 0;
+
+    if (full) {
+        orcaClearGraphArea();
+        tft.drawFastVLine(232, 24, 118, orcaDim(orcaPri, 2));
+        tft.setTextDatum(TL_DATUM);
+        tft.setTextSize(1);
+        tft.setTextColor(orcaDim(orcaPri, 1), TFT_BLACK);
+        tft.drawString("LVL", 8, 27);
+        tft.drawRect(30, 26, 194, 9, orcaDim(orcaPri, 1));
+        tft.drawFastHLine(8, 52, 218, orcaDim(orcaPri, 2));
+        orcaSentryPrevBarW = -1;
+        orcaSentryDirty = true;
+        orcaSentryPrevAlert = !alert;
+    }
+
+    if (full || alert != orcaSentryPrevAlert) {
+        uint16_t bCol = alert ? 0xFD20 : orcaPri;
+        orcaDrawHudCorners(bCol);
+        tft.drawFastHLine(0, 20, 320, alert ? 0xFD20 : orcaDim(orcaPri, 1));
+        tft.drawFastHLine(0, 146, 320, alert ? 0xFD20 : orcaDim(orcaPri, 1));
+        orcaSentryPrevAlert = alert;
+    }
+
+    // Canli sinyal siddeti bari (x=31..222, w=192, y=27..33)
+    int sc = orcaCalibrating ? 0 : orcaScore;
+    int bw = (sc > 700 ? 700 : sc) * 192 / 700;
+    if (bw != orcaSentryPrevBarW) {
+        tft.fillRect(31, 27, 192, 7, TFT_BLACK);
+        if (bw > 0) {
+            uint16_t bc = (sc >= 300) ? 0xFD20 : orcaPri;
+            tft.fillRect(31, 27, bw, 7, bc);
+            if (bw > 3) tft.drawFastVLine(31 + bw - 1, 27, 7, 0xDFDF);
+        }
+        orcaSentryPrevBarW = bw;
+    }
+
+    if (orcaSentryDirty) {
+        // Ozet istatistik satiri (y=40..49)
+        tft.fillRect(8, 39, 220, 11, TFT_BLACK);
+        char sbuf[32];
+        snprintf(sbuf, sizeof(sbuf), "EVT:%03u  PEAK:%03d", (unsigned)orcaSentryTotal, orcaSentryPeak);
+        tft.setTextDatum(TL_DATUM);
+        tft.setTextSize(1);
+        tft.setTextColor(0xDFDF, TFT_BLACK);
+        tft.drawString(sbuf, 8, 41);
+
+        // Son 6 olay listesi (y=56..140)
+        tft.fillRect(8, 55, 220, 86, TFT_BLACK);
+        if (orcaSentryLineCnt == 0) {
+            tft.setTextColor(orcaDim(orcaPri, 1), TFT_BLACK);
+            tft.drawString("NO SURGE EVENTS YET", 26, 86);
+            tft.setTextColor(orcaDim(orcaPri, 2), TFT_BLACK);
+            tft.drawString("MONITORING WI-FI CSI...", 18, 100);
+        } else {
+            for (int i = 0; i < (int)orcaSentryLineCnt; i++) {
+                uint16_t lc = (i == 0) ? 0xDFDF : (i < 3 ? orcaPri : orcaDim(orcaPri, 1));
+                tft.setTextColor(lc, TFT_BLACK);
+                tft.drawString(orcaSentryLines[i], 8, 58 + i * 14);
+            }
+        }
+        orcaSentryDirty = false;
+    }
+
+    orcaSentryDrawMascot(alert);
+}
 
 static void orcaDrawColumn(int i) {
     const int x = ORCA_GX + i * 4;
@@ -618,19 +968,22 @@ static void orcaTopBar(bool full) {
         tft.setTextDatum(TL_DATUM);
         tft.setTextSize(2);
         tft.setTextColor(orcaPri, TFT_BLACK);
-        tft.drawString(orcaMode == 0 ? "ORCA SONAR [1D]" : "ORCA SONAR [2D]", 4, 2);
+        const char *title = (orcaMode == 0) ? "ORCA SONAR [1D]" : (orcaMode == 1 ? "ORCA SONAR [2D]" : "ORCA SENTRY");
+        tft.drawString(title, 4, 2);
         tft.drawFastHLine(0, 20, 320, orcaDim(orcaPri, 1));
         tft.drawFastHLine(0, 146, 320, orcaDim(orcaPri, 1));
+        if (orcaMode == 0) orcaDrawHudCorners(orcaPri);
+        orcaDrawRxPulse(orcaPulseLit);
         orcaTopMode = orcaMode;
         orcaTopCh = -1;
         orcaTopSens = -1;
     }
     int ch = orcaChList[orcaChIdx];
-    int sensKey = (orcaMode == 0) ? (int)orcaSens : -2;
+    int sensKey = (orcaMode != 1) ? (int)orcaSens : -2;
     if (ch != orcaTopCh || orcaRate != orcaTopRate || sensKey != orcaTopSens) {
         static const char *sTag[3] = {"LOW", "MED", "HI"};
         char buf[28];
-        if (orcaMode == 0) {
+        if (orcaMode != 1) {
             uint8_t si = (orcaSens <= 2) ? orcaSens : 1;
             snprintf(buf, sizeof(buf), "[%s] CH:%02d %2dp/s", sTag[si], ch, orcaRate);
         } else {
@@ -649,7 +1002,7 @@ static void orcaTopBar(bool full) {
 
 static void orcaBottomBar(int state, int score) {
     if (state == orcaBotState && score == orcaBotScore && orcaMode == orcaBotMode) return;
-    static const char *labels[11] = {
+    static const char *labels[14] = {
         "[CALIBRATING...]",
         "[CALM // IDLE]",
         "[RIPPLE // MOTION]",
@@ -660,16 +1013,19 @@ static void orcaBottomBar(int state, int score) {
         "[SENS // LOW]",
         "[SENS // MED]",
         "[SENS // HIGH]",
-        "[RE-CALIBRATE]"
+        "[RE-CALIBRATE]",
+        "[SENTRY // ARMED]",
+        "[SURGE // LOGGED!]",
+        "[LOG // CLEARED]"
     };
-    static const uint16_t colors[11] = {
+    static const uint16_t colors[14] = {
         0xFFE0, 0x0000, 0x0000, 0xFD20, 0x7BEF, 0x0000, 0xF800,
-        0x7BEF, 0x0000, 0xFFE0, 0xFFE0
+        0x7BEF, 0x0000, 0xFFE0, 0xFFE0, 0x0000, 0xFD20, 0xFFE0
     };
-    if (state < 0 || state > 10) state = 1;
+    if (state < 0 || state > 13) state = 1;
     uint16_t col = colors[state];
     if (state == 1 || state == 5) col = orcaDim(orcaPri, 0);
-    else if (state == 2 || state == 8) col = orcaPri;
+    else if (state == 2 || state == 8 || state == 11) col = orcaPri;
 
     tft.fillRect(0, 147, 320, 23, TFT_BLACK);
     tft.setTextDatum(TL_DATUM);
@@ -677,8 +1033,9 @@ static void orcaBottomBar(int state, int score) {
     tft.setTextColor(col, TFT_BLACK);
     tft.drawString(labels[state], 2, 151);
 
+    const char *nextTag = (orcaMode == 0) ? "2D" : (orcaMode == 1 ? "SN" : "1D");
     char buf[24];
-    snprintf(buf, sizeof(buf), "%03d [14:%s][0:X]", score, orcaMode == 0 ? "2D" : "1D");
+    snprintf(buf, sizeof(buf), "%03d [14:%s][0:X]", score, nextTag);
     tft.setTextSize(1);
     tft.setTextColor(orcaPri, TFT_BLACK);
     tft.drawString(buf, 320 - tft.textWidth(buf) - 3, 155);
@@ -1006,7 +1363,27 @@ static void orcaEngineTick(uint32_t now) {
         orcaPeakHold[ORCA_COLS - 1] = nh;
     }
 
-    if (orcaMode == 0) orcaRedrawColumns();
+    if (orcaMode == 0) {
+        orcaRedrawColumns();
+        orcaDrawHudCorners(orcaPri);
+    }
+
+    // Canli RX nabiz noktasi
+    bool rxNow = (total != orcaPulseLastPkts);
+    orcaPulseLastPkts = total;
+    if (rxNow != orcaPulseLit) {
+        orcaPulseLit = rxNow;
+        orcaDrawRxPulse(orcaPulseLit);
+    }
+
+    // SENTRY modu: yuksek hareket (SURGE >= 300) olunca cooldown korumasiyla SD/LittleFS logla
+    if (orcaMode == 2 && locked && !orcaCalibrating && orcaScore >= 300) {
+        if (!orcaSentryLastLogMs || (now - orcaSentryLastLogMs) >= ORCA_SENTRY_COOLDOWN_MS) {
+            orcaSentryLastLogMs = now;
+            orcaSentryAlertUntil = now + 1200;
+            orcaSentryLogEvent(now, orcaChList[orcaChIdx], orcaScore);
+        }
+    }
 }
 
 static void orcaApplyFullUi() {
@@ -1066,6 +1443,15 @@ static void orcaResetAll() {
     if (orcaSens > 2) orcaSens = 1;
     orcaToastUntil = 0;
     orcaToastState = 0;
+    orcaSentryLoaded = false;
+    orcaSentryDirty = true;
+    orcaSentryLastLogMs = 0;
+    orcaSentryAlertUntil = 0;
+    orcaSentryPrevAlert = false;
+    orcaSentryPrevBarW = -1;
+    orcaSentryAnimStep = 0;
+    orcaPulseLastPkts = 0;
+    orcaPulseLit = false;
     memset(orcaColH, 0, sizeof(orcaColH));
     memset(orcaPeakH, 0, sizeof(orcaPeakH));
     memset(orcaPeakHold, 0, sizeof(orcaPeakHold));
@@ -1108,6 +1494,7 @@ inline void runOrcaSonar(uint16_t priColor = 0x05FF) {
         delay(1500);
         orcaStopRadio();
         orcaClearFlags();
+        returnToMenu = true;
         tft.fillScreen(TFT_BLACK);
         previousMillis = millis();
         return;
@@ -1130,7 +1517,7 @@ inline void runOrcaSonar(uint16_t priColor = 0x05FF) {
 
     OrcaBtn exitBtn = {ORCA_BTN_EXIT, false, false, false, now, now};
     OrcaBtn modeBtn = {ORCA_BTN_MODE, false, false, false, now, now};
-    uint32_t nextTx = now + 50, nextTick = now + 60, nextRadar = now + 50;
+    uint32_t nextTx = now + 50, nextTick = now + 60, nextRadar = now + 50, nextSentryUi = now + 220;
 
     while (true) {
         now = millis();
@@ -1139,27 +1526,41 @@ inline void runOrcaSonar(uint16_t priColor = 0x05FF) {
         orcaKeepAwake(woke);
         if (woke) {
             orcaApplyFullUi();
-            if (orcaMode == 0) orcaClearGraphArea();
+            if (orcaMode == 0) {
+                orcaClearGraphArea();
+                orcaDrawHudCorners(orcaPri);
+            } else if (orcaMode == 2) {
+                orcaSentryDrawFrame(now, true);
+            }
         }
         orcaClearFlags();
 
-        uint8_t evExit = orcaBtnPoll(exitBtn, now, 600);
-        if (evExit == 1 || (evExit == 2 && orcaMode != 0)) {
+        uint8_t evExit = orcaBtnPoll(exitBtn, now, (orcaMode == 2) ? 800 : 600);
+        if (evExit == 1 || (evExit == 2 && orcaMode == 1)) {
             break;
         } else if (evExit == 2 && orcaMode == 0) {
-            // GPIO 0 uzun basma: anlik yeniden kalibrasyon
+            // GPIO 0 uzun basma (1D): anlik yeniden kalibrasyon
             orcaResetCalib(now);
             orcaClearGraphState();
             orcaRedrawColumns();
+            orcaDrawHudCorners(orcaPri);
             orcaToastState = 10;
             orcaToastUntil = now + 600;
             orcaBotState = -1;
+        } else if (evExit == 2 && orcaMode == 2) {
+            // GPIO 0 uzun basma (SENTRY): /orca_sentry.log temizle
+            orcaSentryClearLog();
+            orcaSentryAlertUntil = 0;
+            orcaToastState = 13;
+            orcaToastUntil = now + 950;
+            orcaBotState = -1;
+            orcaSentryDrawFrame(now, false);
         }
 
         uint8_t evMode = orcaBtnPoll(modeBtn, now, 520);
-        if (evMode == 1 || (evMode == 2 && orcaMode != 0)) {
-            // GPIO 14 kisa basma: 1D-CSI <-> 2D-MAP gecisi
-            orcaMode = orcaMode ? 0 : 1;
+        if (evMode == 1 || (evMode == 2 && orcaMode == 1)) {
+            // GPIO 14 kisa basma: 1D -> 2D -> SENTRY -> 1D
+            orcaMode = (uint8_t)((orcaMode + 1) % 3);
             orcaToastUntil = 0;
             orcaClearGraphArea();
             orcaInvalidateColumns();
@@ -1168,8 +1569,13 @@ inline void runOrcaSonar(uint16_t priColor = 0x05FF) {
             if (orcaMode == 1) orcaUartBegin();
             else orcaUartEnd();
             orcaTopBar(true);
-        } else if (evMode == 2 && orcaMode == 0) {
-            // GPIO 14 uzun basma: MED -> LOW -> HIGH -> MED hassasiyet secimi
+            if (orcaMode == 2) {
+                if (!orcaSentryLoaded) orcaSentryLoadLog();
+                orcaSentryDrawFrame(now, true);
+                nextSentryUi = now + 220;
+            }
+        } else if (evMode == 2 && (orcaMode == 0 || orcaMode == 2)) {
+            // GPIO 14 uzun basma (1D & SENTRY): MED -> LOW -> HI -> MED
             if (orcaSens == 1) orcaSens = 0;
             else if (orcaSens == 0) orcaSens = 2;
             else orcaSens = 1;
@@ -1199,6 +1605,13 @@ inline void runOrcaSonar(uint16_t priColor = 0x05FF) {
             if ((int32_t)(now - nextRadar) > 100) nextRadar = now + 50;
         }
 
+        if (orcaMode == 2 && (int32_t)(now - nextSentryUi) >= 0) {
+            orcaSentryAnimStep++;
+            orcaSentryDrawFrame(now, false);
+            nextSentryUi += 220;
+            if ((int32_t)(now - nextSentryUi) > 440) nextSentryUi = now + 220;
+        }
+
         orcaTopBar(false);
         if (orcaMode == 0) {
             int st;
@@ -1212,8 +1625,19 @@ inline void runOrcaSonar(uint16_t priColor = 0x05FF) {
                 else st = 3;
             }
             orcaBottomBar(st, orcaCalibrating ? 0 : orcaScore);
-        } else {
+        } else if (orcaMode == 1) {
             orcaBottomBar(orcaRadState, orcaRadScore);
+        } else {
+            int st;
+            if (orcaToastUntil && (int32_t)(orcaToastUntil - now) > 0) {
+                st = orcaToastState;
+            } else {
+                orcaToastUntil = 0;
+                if (orcaCalibrating || !orcaLocked) st = 0;
+                else if (orcaSentryAlertUntil && (int32_t)(orcaSentryAlertUntil - now) > 0) st = 12;
+                else st = 11;
+            }
+            orcaBottomBar(st, orcaCalibrating ? 0 : orcaScore);
         }
 
         delay(1);
@@ -1227,6 +1651,7 @@ inline void runOrcaSonar(uint16_t priColor = 0x05FF) {
     isSleeping = false;
     isScreenOff = false;
     orcaClearFlags();
+    returnToMenu = true;
     tft.setTextDatum(TL_DATUM);
     tft.setTextSize(1);
     tft.setTextColor(TFT_WHITE, TFT_BLACK);
