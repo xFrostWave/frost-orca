@@ -6,6 +6,7 @@
 MainMenu::MainMenu() {
     _menuItems = {
         &wifiMenu,
+        &orcaMenu,
         &bleMenu,
         &rfMenu,
         &nrf24Menu,

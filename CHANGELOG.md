@@ -2,6 +2,18 @@
 
 All notable changes to **Frost // Orca Bruce** will be documented in this file.
 
+## [v1.3.0] - 2026-12-10
+
+### Added
+- **Top-Level `ORCA` Main Menu Tab (`src/core/menu_items/OrcaMenu.h`, `OrcaMenu.cpp`)**:
+  - Dedicated horizontal Main Menu category (`WiFi` → **`ORCA`** → `BLE`) with a custom 1-bit `PROGMEM` Albino Orca + dual echolocation arc icon, compatible with both Carousel and Grid menu layouts and `Hide Apps`.
+  - Launches `runOrcaGames(0x05FF)` directly and returns cleanly to the Main Menu on exit.
+- **Albino Orca Arcade (`src/orca_games.h`)**:
+  - Two-card pixel-art game selector (`GPIO 14` tap to switch, 500 ms hold with progress bar to start, `GPIO 0` to exit) with persistent ESP32 NVS `Preferences` high scores (`best_dash`, `best_hunt`).
+  - **Game 1 — `SONAR DASH`:** Tear-free `TFT_eSprite` (`320x170`) arcade runner starring the white, cyan-eyed Albino Orca. Features `GPIO 0` rise / `GPIO 14` dive controls, natural air gravity arc (no mid-air flying above `WATER_Y = 56`), underwater-only collectible fish, surface icebergs with underwater roots, sea mines, forgiving hitboxes, and smooth speed scaling.
+  - **Game 2 — `ECHOLOCATION HUNT`:** Tear-free `TFT_eSprite` dark ocean radar arena with dual-button steering (`GPIO 0` left, `GPIO 14` right), automatic echolocation sonar rings every 1.6s plus instant dual-button (`GPIO 0 + GPIO 14`) manual ping, and a 9-level progressive difficulty system.
+  - **Unified In-Game Exit:** Hold `GPIO 0` continuously for 2 seconds in either game (with a top-left `EXIT` fill bar appearing after 500 ms) to return cleanly to the arcade menu.
+
 ## [v1.2.0] - 2026-12-09
 
 ### Added

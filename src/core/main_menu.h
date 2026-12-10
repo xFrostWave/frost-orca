@@ -14,6 +14,7 @@
 #include "menu_items/IRMenu.h"
 #include "menu_items/LoRaMenu.h"
 #include "menu_items/NRF24.h"
+#include "menu_items/OrcaMenu.h"
 #include "menu_items/OthersMenu.h"
 #include "menu_items/RFIDMenu.h"
 #include "menu_items/RFMenu.h"
@@ -31,6 +32,7 @@ public:
     GpsMenu gpsMenu;
     IRMenu irMenu;
     NRF24Menu nrf24Menu;
+    OrcaMenu orcaMenu;
     OthersMenu othersMenu;
     RFIDMenu rfidMenu;
     RFMenu rfMenu;

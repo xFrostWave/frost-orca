@@ -37,7 +37,12 @@
 
 **FROST // ORCA** is a personalized ESP32-S3 firmware fork of [Bruce](https://github.com/pr3y/Bruce), purpose-built for the **LILYGO T-Display-S3** (`320x170` TFT, 16MB Flash, 8MB OPI PSRAM). It combines the full Bruce security toolkit with a custom **Frost // Orca** visual identity and a real-time **Wi-Fi CSI passive motion radar (`Orca Sonar`)**.
 
-### What's Inside (`v1.2.0`)
+### What's Inside (`v1.3.0`)
+- **Top-Level `ORCA` Main Menu Tab & Albino Orca Arcade** (`src/orca_games.h`, `src/core/menu_items/OrcaMenu.*`):
+  - Dedicated **`ORCA`** tab right beside `WiFi` in Bruce's main menu with a custom 1-bit Albino Orca + sonar arc icon (Carousel & Grid compatible).
+  - **Tear-Free `TFT_eSprite` Rendering (`320x170`)** with persistent ESP32 NVS high scores (`Preferences`) and a unified **2-second `GPIO 0` hold** exit bar.
+  - **`SONAR DASH`:** Rise (`GPIO 0`) & dive (`GPIO 14`) with realistic air gravity above the waterline, underwater collectible fish, deep icebergs, and sea mines.
+  - **`ECHOLOCATION HUNT`:** Dark radar arena with left/right steering (`GPIO 0` / `GPIO 14`), automatic 1.6s sonar pings + instant dual-button manual ping, and 9-level progressive difficulty.
 - **Orca Sonar `[1D-CSI]`** (`WiFi -> Wifi Atks -> Orca Sonar`):
   - Passive motion sensing using ESP32-S3 **Wi-Fi Channel State Information (CSI)** — no external radar sensor required.
   - Processes 49 active HT20 subcarriers with AGC-normalized L1 differential math inside an `IRAM_ATTR` + FreeRTOS spinlock (`portMUX_TYPE`) callback.
@@ -76,7 +81,12 @@ pio run -e lilygo-t-display-s3 -t upload
 
 **FROST // ORCA**, [Bruce](https://github.com/pr3y/Bruce) tabanlı olarak **LILYGO T-Display-S3** (`320x170` ekran, 16MB Flash, 8MB OPI PSRAM) için geliştirilmiş özel bir ESP32-S3 firmware projesidir. Bruce'un tüm standart araçlarına ek olarak özel **Frost // Orca** arayüz kimliği ve ek sensör gerektirmeyen **Wi-Fi CSI hareket algılama sonarı (`Orca Sonar`)** içerir.
 
-### Öne Çıkan Özellikler (`v1.2.0`)
+### Öne Çıkan Özellikler (`v1.3.0`)
+- **Ana Menüde `ORCA` Sekmesi & Albino Orca Arcade** (`src/orca_games.h`, `src/core/menu_items/OrcaMenu.*`):
+  - Bruce ana menüsünde `WiFi` sekmesinin hemen yanında özel 1-bit Albino Orca + sonar halkalı **`ORCA`** ana sekmesi (Carousel ve Grid menü uyumlu).
+  - **`TFT_eSprite` (`320x170`) Yırtılmasız Çizim**, ESP32 NVS kalıcı rekor kaydı (`Preferences`) ve oyun içi **2 saniye `GPIO 0` basılı tutma** çıkış çubuğu.
+  - **`SONAR DASH`:** `GPIO 0` yükselme / `GPIO 14` dalma, su üstünde gerçekçi yerçekimi kavisi, su altında balık toplama, buz kütleleri ve deniz mayınları.
+  - **`ECHOLOCATION HUNT`:** Karanlık radar arenasında `GPIO 0` sola / `GPIO 14` sağa dönüş, 1.6 sn otomatik sonar + iki tuşla anlık ekstra sonar ve 9 kademeli zorluk.
 - **Orca Sonar `[1D-CSI]`** (`WiFi -> Wifi Atks -> Orca Sonar`):
   - ESP32-S3'ün dahili **Wi-Fi CSI** verisini kullanarak ek donanım olmadan ortamdaki hareketleri algılar.
   - `IRAM_ATTR` ve FreeRTOS `portMUX_TYPE` kritik bölge koruması içinde 49 aktif HT20 alt taşıyıcıyı AGC'den bağımsız L1 fark analiziyle işler.
@@ -129,11 +139,15 @@ pio run -e lilygo-t-display-s3 -t upload
 - [x] **`v1.0.0`** — Frost // Orca boot & screensaver, Orca Sonar `1D-CSI` passive Wi-Fi motion engine, `2D-MAP` radar UI & `HLK-LD2450` / `ESP-NOW` hooks.
 - [x] **`v1.1.0`** — Configurable sensitivity presets (`Low / Medium / High` deadzone), instant `GPIO 0` re-calibration & smoother Frost-Orca wave visualization with Peak-Hold trail.
 - [x] **`v1.2.0`** — `SENTRY` motion alert mode with animated Albino Frost Orca mascot, persistent SD/LittleFS `/orca_sentry.log` event logging, Frost HUD corners & RX pulse dot, and clean menu-return exit guard.
+- [x] **`v1.3.0`** — Dedicated top-level `ORCA` Main Menu tab with custom Albino Orca icon and `TFT_eSprite` tear-free **Albino Orca Arcade** (`SONAR DASH` & `ECHOLOCATION HUNT`) with NVS high scores.
 
 ---
 
 ## Custom Files / Özelleştirilen Dosyalar
 
+- [`src/orca_games.h`](src/orca_games.h) — Tear-free `TFT_eSprite` Albino Orca Arcade (`SONAR DASH` & `ECHOLOCATION HUNT`) with NVS high scores.
+- [`src/core/menu_items/OrcaMenu.h`](src/core/menu_items/OrcaMenu.h) / [`OrcaMenu.cpp`](src/core/menu_items/OrcaMenu.cpp) — Top-level `ORCA` Main Menu tab and custom 1-bit Albino Orca icon.
+- [`src/core/main_menu.h`](src/core/main_menu.h) / [`main_menu.cpp`](src/core/main_menu.cpp) — Main Menu registration for the `ORCA` tab.
 - [`src/orca_sonar.h`](src/orca_sonar.h) — Wi-Fi CSI passive motion detection (`1D-CSI`), 2D spatial radar (`2D-MAP`), and `SENTRY` alert/logger mode.
 - [`src/orca_boot.h`](src/orca_boot.h) — Frost // Orca boot animation & Chibi Orca screensaver.
 - [`src/modules/wifi/wifi_atks.cpp`](src/modules/wifi/wifi_atks.cpp) — `Orca Sonar` menu integration under `WiFi -> Wifi Atks`.
