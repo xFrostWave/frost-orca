@@ -37,7 +37,12 @@
 
 **FROST // ORCA** is a personalized ESP32-S3 firmware fork of [Bruce](https://github.com/pr3y/Bruce), purpose-built for the **LILYGO T-Display-S3** (`320x170` TFT, 16MB Flash, 8MB OPI PSRAM). It combines the full Bruce security toolkit with a custom **Frost // Orca** visual identity and a real-time **Wi-Fi CSI passive motion radar (`Orca Sonar`)**.
 
-### What's Inside (`v1.3.0`)
+### What's Inside (`v1.4.0`)
+- **Orca Echo (BLE Proximity Radar)** (`Bluetooth -> Orca Echo`, just below `BLE Scan`):
+  - **BLE Active Scan** reads advertised names and scan responses without connecting or pairing. When a name is missing, Echo replaces `Unnamed` with a known model, a brand or service label, or `BLE` plus the last four MAC digits. A `?` marks an estimated device type.
+  - **Hot/Cold RSSI bar** maps filtered signal strength from `-95` to `-40 dBm` onto a 0–100% scale. A locked target shows `FADING` after 1.5 seconds of silence and `SIGNAL LOST` after 5 seconds.
+  - **Nearby tracker alerts** flag Apple Find My (including AirTag), SmartTag and Tile signatures above `-55 dBm`. A match alone does not establish that someone is tracking you.
+  - **`320x170` Frost HUD** pairs the screensaver's Chibi Orca with animated sonar arcs, device filters and a list that reorders every 5 seconds while RSSI stays live.
 - **Top-Level `ORCA` Main Menu Tab & Albino Orca Arcade** (`src/orca_games.h`, `src/core/menu_items/OrcaMenu.*`):
   - Dedicated **`ORCA`** tab right beside `WiFi` in Bruce's main menu with a custom 1-bit Albino Orca + sonar arc icon (Carousel & Grid compatible).
   - **Tear-Free `TFT_eSprite` Rendering (`320x170`)** with persistent ESP32 NVS high scores (`Preferences`) and a unified **2-second `GPIO 0` hold** exit bar.
@@ -81,7 +86,12 @@ pio run -e lilygo-t-display-s3 -t upload
 
 **FROST // ORCA**, [Bruce](https://github.com/pr3y/Bruce) tabanlı olarak **LILYGO T-Display-S3** (`320x170` ekran, 16MB Flash, 8MB OPI PSRAM) için geliştirilmiş özel bir ESP32-S3 firmware projesidir. Bruce'un tüm standart araçlarına ek olarak özel **Frost // Orca** arayüz kimliği ve ek sensör gerektirmeyen **Wi-Fi CSI hareket algılama sonarı (`Orca Sonar`)** içerir.
 
-### Öne Çıkan Özellikler (`v1.3.0`)
+### Öne Çıkan Özellikler (`v1.4.0`)
+- **Orca Echo (BLE Yakınlık Radarı)** (`Bluetooth -> Orca Echo`, `BLE Scan` seçeneğinin hemen altında):
+  - **BLE Aktif Tarama** ile bağlantı kurmadan ve eşleşmeden yayın paketlerindeki ve tarama yanıtlarındaki cihaz adlarını okur. Ad yoksa `Unnamed` yerine bilinen modeli, marka veya servis etiketini ya da `BLE` ile MAC adresinin son dört hanesini gösterir. Tahmini cihaz türlerini `?` ile işaretler.
+  - **Sıcak-soğuk yakınlık çubuğu**, filtrelenmiş RSSI değerini `-95` ile `-40 dBm` arasında %0–100 ölçeğine dönüştürür. Kilitli hedeften 1,5 saniye veri gelmezse `FADING`, 5 saniye sonra `SIGNAL LOST` görünür.
+  - **Yakındaki takipçi uyarısı**, `-55 dBm` üzerindeki Apple Find My (AirTag dahil), SmartTag ve Tile yayın imzalarını işaretler. İmza eşleşmesi tek başına takip edildiğiniz anlamına gelmez.
+  - **`320x170` Frost HUD**, ekran koruyucudaki Chibi Orca'yı hareketli sonar halkaları ve cihaz filtreleriyle bir araya getirir. RSSI değerleri canlı güncellenirken liste 5 saniyede bir yeniden sıralanır.
 - **Ana Menüde `ORCA` Sekmesi & Albino Orca Arcade** (`src/orca_games.h`, `src/core/menu_items/OrcaMenu.*`):
   - Bruce ana menüsünde `WiFi` sekmesinin hemen yanında özel 1-bit Albino Orca + sonar halkalı **`ORCA`** ana sekmesi (Carousel ve Grid menü uyumlu).
   - **`TFT_eSprite` (`320x170`) Yırtılmasız Çizim**, ESP32 NVS kalıcı rekor kaydı (`Preferences`) ve oyun içi **2 saniye `GPIO 0` basılı tutma** çıkış çubuğu.
@@ -129,6 +139,8 @@ pio run -e lilygo-t-display-s3 -t upload
 | **`GPIO 0` (Hold / Uzun)** | `1D`: Instant Re-Calibration • `SENTRY`: Clear `/orca_sentry.log` |
 | **`GPIO 14` (Short / Kısa)** | Cycle `1D-CSI` → `2D-MAP` → `SENTRY` / Mod Geçişi |
 | **`GPIO 14` (Hold / Uzun)** | Cycle Sensitivity `MED → LOW → HI` (`1D` & `SENTRY`) |
+| **Orca Echo • `GPIO 14`** | Tap: Open list / Next • Hold or double-tap: Lock / Unlock / Kısa: Listeyi aç / İleri • Uzun veya çift: Kilitle / Kilidi aç |
+| **Orca Echo • `GPIO 0`** | Tap: Change filter / Previous • Hold or double-tap: Back / Exit / Kısa: Filtre değiştir / Geri • Uzun veya çift: Listeyi kapat / Çık |
 | **`GPIO 17` / `GPIO 18`** | Optional `HLK-LD2450` mmWave UART RX / TX (`256000 baud`) |
 
 ---
@@ -140,11 +152,15 @@ pio run -e lilygo-t-display-s3 -t upload
 - [x] **`v1.1.0`** — Configurable sensitivity presets (`Low / Medium / High` deadzone), instant `GPIO 0` re-calibration & smoother Frost-Orca wave visualization with Peak-Hold trail.
 - [x] **`v1.2.0`** — `SENTRY` motion alert mode with animated Albino Frost Orca mascot, persistent SD/LittleFS `/orca_sentry.log` event logging, Frost HUD corners & RX pulse dot, and clean menu-return exit guard.
 - [x] **`v1.3.0`** — Dedicated top-level `ORCA` Main Menu tab with custom Albino Orca icon and `TFT_eSprite` tear-free **Albino Orca Arcade** (`SONAR DASH` & `ECHOLOCATION HUNT`) with NVS high scores.
+- [x] **`v1.4.0`** — **Orca Echo** BLE proximity radar with connectionless device identification, filtered RSSI tracking, signal-loss indicators and nearby tracker alerts in the `320x170` Frost HUD.
 
 ---
 
 ## Custom Files / Özelleştirilen Dosyalar
 
+- [`src/modules/ble/orca_echo.h`](src/modules/ble/orca_echo.h) / [`orca_echo.cpp`](src/modules/ble/orca_echo.cpp) — Orca Echo BLE scanning, target lock, RSSI filtering, tracker alerts and Frost HUD.
+- [`src/modules/ble/orca_ble_database.h`](src/modules/ble/orca_ble_database.h) — Manufacturer, BLE Appearance, service and Fast Pair model mappings for device identification.
+- [`src/core/menu_items/BleMenu.cpp`](src/core/menu_items/BleMenu.cpp) — `Orca Echo` entry in the Bluetooth menu below `BLE Scan`.
 - [`src/orca_games.h`](src/orca_games.h) — Tear-free `TFT_eSprite` Albino Orca Arcade (`SONAR DASH` & `ECHOLOCATION HUNT`) with NVS high scores.
 - [`src/core/menu_items/OrcaMenu.h`](src/core/menu_items/OrcaMenu.h) / [`OrcaMenu.cpp`](src/core/menu_items/OrcaMenu.cpp) — Top-level `ORCA` Main Menu tab and custom 1-bit Albino Orca icon.
 - [`src/core/main_menu.h`](src/core/main_menu.h) / [`main_menu.cpp`](src/core/main_menu.cpp) — Main Menu registration for the `ORCA` tab.
