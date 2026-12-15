@@ -7,6 +7,9 @@ bool hal_gauge_init(const DeviceGauge &cfg);
 
 int hal_gauge_get_percent();
 
+// Battery terminal voltage from the configured ADC divider, or -1 if unavailable.
+int hal_gauge_get_millivolts();
+
 bool hal_gauge_is_charging();
 
 // true when a fuel-gauge IC (GAUGE_BQ27220) provides detailed readings

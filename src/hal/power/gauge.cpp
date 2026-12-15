@@ -71,6 +71,15 @@ int hal_gauge_get_percent() {
 #endif
 }
 
+int hal_gauge_get_millivolts() {
+#if defined(ANALOG_BAT_PIN) && !defined(GAUGE_BQ27220)
+    analogSetup();
+    return analogReady ? static_cast<int>(analogMv() + 0.5f) : -1;
+#else
+    return -1;
+#endif
+}
+
 bool hal_gauge_is_charging() {
 #if defined(GAUGE_BQ27220)
     return gauge.getIsCharging();

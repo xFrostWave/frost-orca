@@ -1028,11 +1028,11 @@ static void ogDrawMenuScreen(uint8_t sel, uint32_t bestDash, uint32_t bestHunt, 
     tft.setTextDatum(TL_DATUM);
     tft.setTextSize(2);
     tft.setTextColor(pri, TFT_BLACK);
-    tft.drawString("ALBINO ORCA", 6, 2);
+    tft.drawString("ORCA ARCADE", 6, 2);
     tft.setTextDatum(TR_DATUM);
     tft.setTextSize(1);
     tft.setTextColor(TFT_WHITE, TFT_BLACK);
-    tft.drawString("ARCADE // 2 GAMES", 314, 6);
+    tft.drawString("2 GAMES", 314, 6);
     tft.setTextDatum(TL_DATUM);
 
     ogHLine(tft, 0, 20, OG_SCREEN_W, ogDim(pri, 1));

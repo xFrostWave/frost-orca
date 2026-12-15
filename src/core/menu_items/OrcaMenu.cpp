@@ -1,4 +1,6 @@
 #include "OrcaMenu.h"
+#include "core/utils.h"
+#include "modules/orca/orca_core.h"
 #include "orca_games.h"
 
 namespace {
@@ -39,7 +41,15 @@ static const uint8_t kOrcaTabBody[29 * 5] PROGMEM = {
 } // namespace
 
 void OrcaMenu::optionsMenu(void) {
+#ifdef ORCA_CORE_AVAILABLE
+    options.clear();
+    options.push_back({"Orca Arcade", []() { runOrcaGames(0x05FF); }});
+    options.push_back({"Orca Core", []() { orcaCore(kOrcaTabBody); }});
+    addOptionToMainMenu();
+    loopOptions(options, MENU_TYPE_SUBMENU, "ORCA", 0, false);
+#else
     runOrcaGames(0x05FF);
+#endif
     returnToMenu = true;
 }
 
