@@ -2,6 +2,7 @@
 #define ORCA_GAMES_H
 
 #include "core/powerSave.h"
+#include "modules/orca/orca_companion.h"
 #include <Arduino.h>
 #include <Preferences.h>
 #include <globals.h>
@@ -317,42 +318,155 @@ template <class G> static void ogDrawExitBar(G &g, uint32_t heldMs, uint16_t pri
     g.drawString("EXIT", 97, 0);
 }
 
+#ifdef ORCA_COMPANION_AVAILABLE
+static uint32_t ogXPBar(tft_sprite &g, const orcaCompanion::ArcadeReward &r, int x, int y, int w, uint16_t pri) {
+    const bool maxed = r.newLevel == orcaCompanion::maxLevel;
+    const uint32_t start = orcaCompanion::levelStartXP(r.newLevel);
+    const uint32_t end = maxed ? start : orcaCompanion::levelStartXP(r.newLevel + 1);
+    const int filled = maxed ? w : int((r.newTotalXP - start) * w / (end - start));
+    g.fillRect(x, y, w, 4, ogDim(pri, 2));
+    if (filled) g.fillRect(x, y, filled, 4, pri);
+    return end;
+}
+
+// One snapshot per run. A preview never changes the checkpoint or the best score.
+struct OgArcadeHud {
+    const orcaCompanion::StateV1 start = orcaCompanion::state();
+    orcaCompanion::ArcadeReward xp = orcaCompanion::previewArcadeXP(start, 0, false);
+    uint32_t lastScore = 0, noticeAt = 0;
+    bool notice = false;
+
+    void draw(tft_sprite &g, uint32_t now, uint32_t score, uint32_t best, uint32_t held, uint16_t pri,
+              int huntLevel = 0, int energyWidth = 0) {
+        if (lastScore != score) {
+            const uint8_t previous = xp.newLevel;
+            xp = orcaCompanion::previewArcadeXP(start, score, score > best);
+            if (xp.newLevel > previous) {
+                notice = true;
+                noticeAt = now;
+            }
+            lastScore = score;
+        }
+        if (notice && now - noticeAt >= 1500) notice = false;
+
+        // Keep the playfield below y=18 and clear any sonar ring behind the text.
+        g.fillRect(0, 0, OG_SCREEN_W, 18, TFT_BLACK);
+        g.setTextSize(1);
+        g.setTextDatum(TL_DATUM);
+        const bool exiting = held >= OG_EXIT_SHOW_MS;
+        if (exiting) ogDrawExitBar(g, held, pri);
+        else {
+            g.setTextColor(pri);
+            g.drawString(huntLevel ? "ECHO HUNT" : "SONAR DASH", 6, 5);
+        }
+        char text[32];
+        g.setTextColor(TFT_WHITE);
+        snprintf(text, sizeof(text), "S:%04lu", (unsigned long)score);
+        g.drawString(text, exiting ? 6 : 74, exiting ? 10 : 1);
+        snprintf(text, sizeof(text), "B:%04lu", (unsigned long)(score > best ? score : best));
+        g.drawString(text, exiting ? 82 : 74, 10);
+
+        g.setTextDatum(TC_DATUM);
+        if (huntLevel) {
+            snprintf(text, sizeof(text), "L%d", huntLevel);
+            g.drawString(text, 177, 1);
+            g.drawRect(156, 11, 42, 6, ogDim(pri, 1));
+            if (energyWidth) g.fillRect(157, 12, energyWidth, 4, energyWidth < 12 ? TFT_WHITE : pri);
+        } else {
+            snprintf(text, sizeof(text), "+%lu XP", (unsigned long)xp.xpGained);
+            g.drawString(text, 177, 5);
+        }
+
+        const uint32_t end = ogXPBar(g, xp, 206, 12, 108, pri);
+        if (notice) {
+            g.fillRect(206, 0, 108, 10, pri);
+            g.setTextColor(TFT_BLACK);
+            if (xp.newSkinUnlocked)
+                snprintf(text, sizeof(text), "SKIN: %s", orcaCompanion::skinNameAtLevel(xp.newLevel));
+            else snprintf(text, sizeof(text), "LVL UP!  LVL %u", (unsigned)xp.newLevel);
+        } else {
+            g.setTextColor(TFT_WHITE);
+            snprintf(text, sizeof(text), "LVL%u %lu/%lu XP", (unsigned)xp.newLevel,
+                     (unsigned long)xp.newTotalXP, (unsigned long)end);
+        }
+        g.drawString(text, 260, 1);
+        g.setTextDatum(TL_DATUM);
+    }
+};
+
+static void ogDrawArcadeReward(tft_sprite &g, const orcaCompanion::ArcadeReward &reward, int y, uint16_t pri) {
+    const bool maxed = reward.newLevel == orcaCompanion::maxLevel;
+    const char *notice = "";
+    if (reward.saveFailed) notice = "  SAVE FAILED";
+    else if (reward.newSkinUnlocked) notice = "  LEVEL UP! +SKIN";
+    else if (reward.leveledUp) notice = "  LEVEL UP!";
+    else if (maxed) notice = "  MAX LEVEL";
+
+    char line[40];
+    snprintf(line, sizeof(line), "+%lu XP  LVL %u%s", (unsigned long)reward.xpGained,
+             (unsigned)reward.newLevel, notice);
+    g.setTextColor(reward.saveFailed ? 0xF9CB : reward.leveledUp ? pri : TFT_WHITE, TFT_BLACK);
+    g.drawString(line, 160, y);
+    const uint32_t end = ogXPBar(g, reward, 70, y + 11, 180, pri);
+    snprintf(line, sizeof(line), "%lu / %lu XP", (unsigned long)reward.newTotalXP, (unsigned long)end);
+    g.setTextColor(TFT_WHITE, TFT_BLACK);
+    g.drawString(line, 160, y + 18);
+}
+#endif
+
 // Ortak Game Over kutusu: true = yeniden basla (GPIO 14), false = menuye don (GPIO 0)
-static bool ogGameOverModal(const char *title, uint32_t score, uint32_t best, bool isNewBest, uint16_t pri) {
+static bool ogGameOverModal(
+    tft_sprite &canvas, const char *title, uint32_t score, uint32_t best, bool isNewBest, uint16_t pri
+) {
+#ifdef ORCA_COMPANION_AVAILABLE
+    // Both games reach this point exactly once after the score check and before the input loop.
+    const auto reward = orcaCompanion::awardArcadeXP(score, isNewBest);
+    auto &panel = canvas;
+    const int bx = 46, by = 19, bw = 228, bh = 132;
+#else
+    (void)canvas;
+    auto &panel = tft;
     const int bx = 46, by = 32, bw = 228, bh = 108;
-    tft.fillRect(bx, by, bw, bh, TFT_BLACK);
-    tft.drawRect(bx, by, bw, bh, pri);
-    tft.drawRect(bx + 2, by + 2, bw - 4, bh - 4, TFT_WHITE);
+#endif
+    panel.fillRect(bx, by, bw, bh, TFT_BLACK);
+    panel.drawRect(bx, by, bw, bh, pri);
+    panel.drawRect(bx + 2, by + 2, bw - 4, bh - 4, TFT_WHITE);
 
-    tft.setTextDatum(TC_DATUM);
-    tft.setTextSize(2);
-    tft.setTextColor(TFT_WHITE, TFT_BLACK);
-    tft.drawString("GAME OVER", 160, by + 10);
+    panel.setTextDatum(TC_DATUM);
+    panel.setTextSize(2);
+    panel.setTextColor(TFT_WHITE, TFT_BLACK);
+    panel.drawString("GAME OVER", 160, by + 10);
 
-    tft.setTextSize(1);
-    tft.setTextColor(pri, TFT_BLACK);
-    tft.drawString(title, 160, by + 30);
+    panel.setTextSize(1);
+    panel.setTextColor(pri, TFT_BLACK);
+    panel.drawString(title, 160, by + 30);
 
     char sBuf[32];
     snprintf(sBuf, sizeof(sBuf), "SCORE: %04lu", (unsigned long)score);
-    tft.setTextSize(2);
-    tft.setTextColor(TFT_WHITE, TFT_BLACK);
-    tft.drawString(sBuf, 160, by + 46);
+    panel.setTextSize(2);
+    panel.setTextColor(TFT_WHITE, TFT_BLACK);
+    panel.drawString(sBuf, 160, by + 46);
 
     char bBuf[36];
     if (isNewBest) {
         snprintf(bBuf, sizeof(bBuf), "BEST: %04lu  [NEW!]", (unsigned long)best);
-        tft.setTextColor(pri, TFT_BLACK);
+        panel.setTextColor(pri, TFT_BLACK);
     } else {
         snprintf(bBuf, sizeof(bBuf), "BEST: %04lu", (unsigned long)best);
-        tft.setTextColor(ogDim(pri, 1), TFT_BLACK);
+        panel.setTextColor(ogDim(pri, 1), TFT_BLACK);
     }
-    tft.setTextSize(1);
-    tft.drawString(bBuf, 160, by + 68);
+    panel.setTextSize(1);
+    panel.drawString(bBuf, 160, by + 68);
 
-    tft.setTextColor(TFT_WHITE, TFT_BLACK);
-    tft.drawString("[14: RETRY]    [0: MENU]", 160, by + 90);
-    tft.setTextDatum(TL_DATUM);
+#ifdef ORCA_COMPANION_AVAILABLE
+    ogDrawArcadeReward(canvas, reward, by + 83, pri);
+#endif
+    panel.setTextColor(TFT_WHITE, TFT_BLACK);
+    panel.drawString("[14: RETRY]    [0: MENU]", 160, by + bh - 18);
+    panel.setTextDatum(TL_DATUM);
+#ifdef ORCA_COMPANION_AVAILABLE
+    ogPush(canvas);
+#endif
 
     // Oyun sirasinda basili kalan tuslar kutuyu yanlislikla kapatmasin
     ogWaitRelease(ORCA_GAME_BTN_ACT);
@@ -427,6 +541,9 @@ static void ogPlaySonarDash(uint16_t pri, uint32_t &bestDash) {
 
     while (true) {
         uint32_t score = 0;
+#ifdef ORCA_COMPANION_AVAILABLE
+        OgArcadeHud hud;
+#endif
         float distAcc = 0.0f;
         float orcaY = cruiseY;
         float vy = 0.0f;
@@ -623,6 +740,11 @@ static void ogPlaySonarDash(uint16_t pri, uint32_t &bestDash) {
             ogDrawAlbinoOrcaSide(g, orcaX, iy, pri, animTick >> 2);
 
             // HUD
+#ifdef ORCA_COMPANION_AVAILABLE
+            hud.draw(g, now, score, bestDash, exitHeld, pri);
+            ogHLine(g, 0, 18, OG_SCREEN_W, ogDim(pri, 1));
+            ogDrawHudCorners(g, 20, 167, ogDim(pri, 1));
+#else
             g.setTextDatum(TL_DATUM);
             g.setTextSize(1);
             g.setTextColor(pri);
@@ -637,6 +759,7 @@ static void ogPlaySonarDash(uint16_t pri, uint32_t &bestDash) {
             g.drawString(buf, 314, 5);
             g.setTextDatum(TL_DATUM);
             ogDrawExitBar(g, exitHeld, pri);
+#endif
 
             ogPush(g);
 
@@ -650,7 +773,7 @@ static void ogPlaySonarDash(uint16_t pri, uint32_t &bestDash) {
             isNewBest = true;
         }
 
-        if (!ogGameOverModal("SONAR DASH", score, bestDash, isNewBest, pri)) {
+        if (!ogGameOverModal(g, "SONAR DASH", score, bestDash, isNewBest, pri)) {
             return; // Secim menusune don
         }
     }
@@ -734,6 +857,9 @@ static void ogPlayEcholocationHunt(uint16_t pri, uint32_t &bestHunt) {
 
     while (true) {
         uint32_t score = 0;
+#ifdef ORCA_COMPANION_AVAILABLE
+        OgArcadeHud hud;
+#endif
         float energy = maxEnergy;
 
         float ox = 160.0f, oy = 96.0f;
@@ -933,6 +1059,10 @@ static void ogPlayEcholocationHunt(uint16_t pri, uint32_t &bestHunt) {
             ogDrawArenaOrca(g, (int)(ox + 0.5f), (int)(oy + 0.5f), ang, pri);
 
             // HUD
+#ifdef ORCA_COMPANION_AVAILABLE
+            hud.draw(g, now, score, bestHunt, exitHeld, pri, level + 1,
+                     constrain(int(energy * 40 / maxEnergy + 0.5f), 0, 40));
+#else
             g.setTextDatum(TL_DATUM);
             g.setTextSize(1);
             g.setTextColor(pri);
@@ -954,9 +1084,12 @@ static void ogPlayEcholocationHunt(uint16_t pri, uint32_t &bestHunt) {
             g.setTextDatum(TR_DATUM);
             g.drawString(bBuf, 314, 5);
             g.setTextDatum(TL_DATUM);
+#endif
             ogHLine(g, 0, 18, OG_SCREEN_W, ogDim(pri, 1));
             ogDrawHudCorners(g, 20, 167, ogDim(pri, 1));
+#ifndef ORCA_COMPANION_AVAILABLE
             ogDrawExitBar(g, exitHeld, pri);
+#endif
 
             ogPush(g);
 
@@ -970,7 +1103,7 @@ static void ogPlayEcholocationHunt(uint16_t pri, uint32_t &bestHunt) {
             isNewBest = true;
         }
 
-        if (!ogGameOverModal("ECHOLOCATION HUNT", score, bestHunt, isNewBest, pri)) {
+        if (!ogGameOverModal(g, "ECHOLOCATION HUNT", score, bestHunt, isNewBest, pri)) {
             return; // Secim menusune don
         }
     }

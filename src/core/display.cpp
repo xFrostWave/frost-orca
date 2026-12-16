@@ -3,6 +3,7 @@
 #include "core/wifi/webInterface.h" // for server
 #include "core/wifi/wg.h"           //for isConnectedWireguard to print wireguard lock
 #include "mykeyboard.h"
+#include "modules/orca/orca_companion.h"
 #include "settings.h" //for timeStr
 #include "utils.h"
 #include <JPEGDecoder.h>
@@ -621,10 +622,23 @@ int loopOptions(
     const int escX = tftWidth - BORDER_OFFSET_FROM_SCREEN_EDGE - 2 - escW;
     const int escY = BORDER_OFFSET_FROM_SCREEN_EDGE + 2;
 #endif
+#ifdef ORCA_COMPANION_AVAILABLE
+    orcaCompanion::MenuSession idle(
+        !interpreter && !compact && (menuType == MENU_TYPE_MAIN || menuType == MENU_TYPE_SUBMENU)
+    );
+#endif
     if (!compact) drawMainBorder();
     while (1) {
         // Check for shutdown before drawing menu to avoid drawing a black bar on the screen
         if (exit) break;
+#ifdef ORCA_COMPANION_AVAILABLE
+        if (idle.showIfRequested()) {
+            // MainMenu::begin rebuilds the grid and retains the returned selection.
+            if (menuType == MENU_TYPE_MAIN) break;
+            drawMainBorder();
+            redraw = firstRender = true;
+        }
+#endif
         if (menuType == MENU_TYPE_MAIN) {
             checkReboot();
             if (devModeCounter >= 5 && !bruceConfig.devMode) {
@@ -890,6 +904,9 @@ int loopOptions(
             }
             if (chosen >= options.size() || !options[chosen].enabled) continue;
             Serial.println("Selected: " + String(options[chosen].label));
+#ifdef ORCA_COMPANION_AVAILABLE
+            idle.leave(); // A nested menu must acquire display ownership independently.
+#endif
             options[chosen].operation();
             break;
         }

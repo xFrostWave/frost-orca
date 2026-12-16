@@ -386,6 +386,12 @@ const uint8_t orca_chibi_shade[] PROGMEM = {
 #define ORCA_GRID_W 106
 #define ORCA_GRID_H 46
 
+// Both savers use the same pair. The idle owner is selected in checkPowerSaveTime().
+namespace orcaGrid {
+extern uint8_t curGrid[ORCA_GRID_H][ORCA_GRID_W];
+extern uint8_t prevGrid[ORCA_GRID_H][ORCA_GRID_W];
+}
+
 inline void setGridCell(uint8_t grid[ORCA_GRID_H][ORCA_GRID_W], int16_t gx, int16_t gy, uint8_t val) {
     if (gx >= 0 && gx < ORCA_GRID_W && gy >= 0 && gy < ORCA_GRID_H) { grid[gy][gx] = val; }
 }
@@ -472,11 +478,9 @@ inline void stampChibiToGrid(
 }
 
 // Yalnızca bir önceki kareye göre değişen hücreleri tek seferde ekrana basar
-inline void flushDiffGrid(
-    uint8_t cur[ORCA_GRID_H][ORCA_GRID_W], uint8_t prev[ORCA_GRID_H][ORCA_GRID_W], uint16_t priColor
+inline void flushDiffGridColors(
+    uint8_t cur[ORCA_GRID_H][ORCA_GRID_W], uint8_t prev[ORCA_GRID_H][ORCA_GRID_W], const uint16_t (&palette)[4]
 ) {
-    const uint16_t palette[4] = {TFT_BLACK, TFT_WHITE, 0xBDF7, priColor};
-
     for (int16_t gy = 0; gy < ORCA_GRID_H; gy++) {
         int16_t gx = 0;
         while (gx < ORCA_GRID_W) {
@@ -494,11 +498,18 @@ inline void flushDiffGrid(
     memcpy(prev, cur, ORCA_GRID_H * ORCA_GRID_W);
 }
 
+inline void flushDiffGrid(
+    uint8_t cur[ORCA_GRID_H][ORCA_GRID_W], uint8_t prev[ORCA_GRID_H][ORCA_GRID_W], uint16_t priColor
+) {
+    const uint16_t palette[4] = {TFT_BLACK, TFT_WHITE, 0xBDF7, priColor};
+    flushDiffGridColors(cur, prev, palette);
+}
+
 inline void runOrcaScreensaver_Chibi(uint16_t priColor = 0x05FF) {
     tft.fillScreen(TFT_BLACK);
 
-    static uint8_t curGrid[ORCA_GRID_H][ORCA_GRID_W];
-    static uint8_t prevGrid[ORCA_GRID_H][ORCA_GRID_W];
+    using orcaGrid::curGrid;
+    using orcaGrid::prevGrid;
     memset(prevGrid, 0, sizeof(prevGrid));
 
     const int16_t centerGX = 35; // Tam yatay merkez (35 * 3 = 105px)

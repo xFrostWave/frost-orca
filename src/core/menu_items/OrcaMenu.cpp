@@ -1,5 +1,6 @@
 #include "OrcaMenu.h"
 #include "core/utils.h"
+#include "modules/orca/orca_companion.h"
 #include "modules/orca/orca_core.h"
 #include "orca_games.h"
 
@@ -45,8 +46,27 @@ void OrcaMenu::optionsMenu(void) {
     options.clear();
     options.push_back({"Orca Arcade", []() { runOrcaGames(0x05FF); }});
     options.push_back({"Orca Core", []() { orcaCore(kOrcaTabBody); }});
+#ifdef ORCA_COMPANION_AVAILABLE
+    const int companionIndex = options.size();
+    // loopOptions returns the cursor index even when a remote command chose
+    // a different action. Reopen only if the selector actually ran.
+    static bool reopen;
+    options.push_back({"Companion", []() {
+                           orcaCompanion::showSelector();
+                           reopen = true;
+                       }});
+#endif
     addOptionToMainMenu();
+#ifdef ORCA_COMPANION_AVAILABLE
+    int index = 0;
+    do {
+        reopen = false;
+        loopOptions(options, MENU_TYPE_SUBMENU, "ORCA", index, false);
+        index = companionIndex;
+    } while (reopen && interpreter_state <= 0 && !isSleeping && !isScreenOff);
+#else
     loopOptions(options, MENU_TYPE_SUBMENU, "ORCA", 0, false);
+#endif
 #else
     runOrcaGames(0x05FF);
 #endif

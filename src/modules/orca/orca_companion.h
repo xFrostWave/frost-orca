@@ -1,0 +1,79 @@
+#pragma once
+
+#include "orca_core.h"
+
+#if defined(ORCA_CORE_AVAILABLE) && defined(BUTTONS_IDF_COMPONENT)
+#define ORCA_COMPANION_AVAILABLE
+
+namespace orcaCompanion {
+
+struct StateV1 {
+    uint32_t magic;
+    uint16_t version;
+    uint16_t size;
+    uint32_t sequence;
+    uint32_t totalXP;
+    uint16_t unlockedSkins;
+    uint8_t level;
+    uint8_t activeSkin;
+    uint32_t crc32;
+};
+static_assert(sizeof(StateV1) == 24, "Companion storage layout changed");
+
+const StateV1 &state();
+bool save(const StateV1 &value);
+
+constexpr uint8_t maxLevel = 20;
+constexpr uint32_t levelStartXP(uint8_t level) { return 25u * level * (level - 1u); }
+
+struct ArcadeReward {
+    uint32_t xpGained;
+    uint32_t newTotalXP;
+    uint8_t oldLevel;
+    uint8_t newLevel;
+    bool leveledUp;
+    bool newSkinUnlocked;
+    bool saveFailed;
+};
+
+// Pure estimate against the saved state captured before a run, without NVS access.
+ArcadeReward previewArcadeXP(const StateV1 &before, uint32_t score, bool newBest);
+const char *skinNameAtLevel(uint8_t level);
+// Call once at game over, never on a redraw, retry selection or abandoned run.
+ArcadeReward awardArcadeXP(uint32_t score, bool newBest);
+
+// The input task requests idle display. Only the foreground menu paints it.
+bool claimLegacySaver();
+void releaseLegacySaver();
+bool consumeWakeGesture(bool pending, bool buttonsIdle);
+
+class MenuSession {
+    bool owned = false;
+
+public:
+    explicit MenuSession(bool eligible);
+    ~MenuSession() { leave(); }
+    void leave();
+    bool showIfRequested();
+};
+
+enum class Mood : uint8_t { Neutral, Powered, Energetic, Calm, Tired, Sleepy };
+enum Costume : uint8_t { Albino, Arctic, Aurora, Abyss, Neon, Golden, Eclipse, CostumeCount };
+struct CostumeInfo {
+    uint8_t level;
+    const char *name;
+};
+extern const CostumeInfo skins[CostumeCount];
+enum class Feedback : uint8_t { None, Equipped, AlreadyActive, Locked, SaveFailed };
+void showSelector();
+void beginSelector();
+void drawSelector(uint32_t ms, const StateV1 &stats, Mood mood, uint8_t selected, Feedback feedback);
+void drawPreview(uint32_t ms, uint8_t skin);
+const char *moodName(Mood mood);
+
+void beginScene(uint8_t skin = Albino);
+void drawFrame(uint32_t elapsed, Mood mood);
+constexpr uint32_t wakeFrames = 7, wakeFrameMs = 20;
+void drawWakeFrame(uint32_t step);
+} // namespace orcaCompanion
+#endif

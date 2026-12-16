@@ -3,6 +3,7 @@
 #include "core/display.h"
 #include "core/powerSave.h"
 #include "globals.h"
+#include "modules/orca/orca_companion.h"
 
 #if defined(BUTTONS_IDF_COMPONENT)
 #include <Button.h>
@@ -80,6 +81,16 @@ void hal_buttons_poll_2() {
     static unsigned long tm = 0;
     static bool btnPressed = false;
     if (hal2PendingNext || hal2PendingPrev || hal2PendingSel || hal2PendingEsc) btnPressed = true;
+#ifdef ORCA_COMPANION_AVAILABLE
+    if (orcaCompanion::consumeWakeGesture(
+            btnPressed, hal2Btn1 && hal2Btn2 && hal2Btn1->getEvent() == BUTTON_NONE_PRESS &&
+                            hal2Btn2->getEvent() == BUTTON_NONE_PRESS
+        )) {
+        btnPressed = false;
+        hal2PendingNext = hal2PendingPrev = hal2PendingSel = hal2PendingEsc = false;
+        return;
+    }
+#endif
 
     if (millis() - tm > 200 || LongPress) {
         if (btnPressed) {
