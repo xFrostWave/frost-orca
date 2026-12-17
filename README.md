@@ -37,11 +37,15 @@
 
 **FROST // ORCA** is a personalized ESP32-S3 firmware fork of [Bruce](https://github.com/pr3y/Bruce), purpose-built for the **LILYGO T-Display-S3** (`320x170` TFT, 16MB Flash, 8MB OPI PSRAM). It combines the full Bruce security toolkit with a custom **Frost // Orca** visual identity and a real-time **Wi-Fi CSI passive motion radar (`Orca Sonar`)**.
 
-### What's Inside (`v1.6.0`)
+### What's Inside (`v1.7.0`)
+- **Orca Arcade Expansion** (`ORCA -> Orca Arcade`)
+  - **Six games** — Four new games join **Sonar Dash** and **Echolocation Hunt**. Time your hook in **Orca Fishing**, manage oxygen in **Deep Dive**, break reinforced ice in **Ice Breaker** and steer through glaciers in **Polar Drift**.
+  - **Four pages, eight cards** — Browse six games, three pages of **Orca Stats** and **32 achievements**. All seven costumes keep the white Albino Orca body.
+  - **Progress** — Completed runs save play time, scores and feats. Abandoning a run leaves progress unchanged.
 - **Orca Companion (Living Screensaver & Arcade Progression)** (`ORCA -> Companion`):
   - **Living Screensaver** — The white Albino Orca swims, jumps and breathes as it sleeps. The renderer targets 25 FPS, updates only changed cells in one shared `curGrid` / `prevGrid` pair and makes no heap allocations in the render loop.
   - **Six moods** respond to battery and USB power, with fallback behavior for missing batteries and unreliable ADC readings. Wake with `GPIO 0` or `GPIO 14` without triggering a delayed menu click.
-  - **Arcade XP** — Play **Sonar Dash** and **Echolocation Hunt** to progress from level 1 to 20 (9,500 XP). Track XP during play and on the game-over screen. Two CRC32-protected NVS records in `orca_pet` preserve progress and the equipped costume.
+  - **Arcade XP** — Play any of the six games to progress from level 1 to 20 (9,500 XP). Track XP during play and on the game-over screen. Two CRC32-protected NVS records in `orca_pet` preserve progress and the equipped costume.
   - **Seven costumes** — Preview **Albino** (1), **Arctic** (3), **Aurora** (5), **Abyss** (8), **Neon** (10), **Golden** (15) and **Eclipse** (20). Accessories and particle effects change while the Orca stays white.
 - **Orca Core (Hardware & System Diagnostics)** (`ORCA -> Orca Core`):
   - **Manual IR Loopback** tests the transmitter and receiver without a remote. Point the IR LED at the receiver and match the wiring in `IR -> Config` (tested with TX `GPIO 17`, RX `GPIO 16`).
@@ -55,7 +59,7 @@
   - **`320x170` Frost HUD** pairs the screensaver's Chibi Orca with animated sonar arcs, device filters and a list that reorders every 5 seconds while RSSI stays live.
 - **Top-Level `ORCA` Main Menu Tab & Orca Arcade** (`src/orca_games.h`, `src/core/menu_items/OrcaMenu.*`):
   - Dedicated **`ORCA`** tab right beside `WiFi` in Bruce's main menu with a custom 1-bit Albino Orca + sonar arc icon (Carousel & Grid compatible).
-  - **Tear-Free `TFT_eSprite` Rendering (`320x170`)** with persistent ESP32 NVS high scores (`Preferences`) and a unified **2-second `GPIO 0` hold** exit bar.
+  - **Tear-Free `TFT_eSprite` Rendering (`320x170`)** with persistent ESP32 NVS high scores (`Preferences`) and a **2-second `GPIO 0` hold** to exit the two original games.
   - **`SONAR DASH`:** Rise (`GPIO 0`) & dive (`GPIO 14`) with realistic air gravity above the waterline, underwater collectible fish, deep icebergs, and sea mines.
   - **`ECHOLOCATION HUNT`:** Dark radar arena with left/right steering (`GPIO 0` / `GPIO 14`), automatic 1.6s sonar pings + instant dual-button manual ping, and 9-level progressive difficulty.
 - **Orca Sonar `[1D-CSI]`** (`WiFi -> Wifi Atks -> Orca Sonar`):
@@ -73,11 +77,11 @@
 - **Frost // Orca Boot & Screensaver** (`src/orca_boot.h`):
   - Custom `FROST // ORCA` startup animation (`src/main.cpp`) and Chibi Orca screensaver (`src/core/powerSave.cpp`).
 
-### Quick Flash (`Orca-lilygo-t-display-s3.bin`)
-Download the latest prebuilt binary from **[Releases](https://github.com/xFrostWave/frost-orca/releases)** and flash at offset `0x0`:
+### Upgrade an existing installation
+Download the application image from **[Releases](https://github.com/xFrostWave/frost-orca/releases)**. Use this command only on a T-Display-S3 with the matching bootloader and `custom_16Mb.csv` partition layout. Write at **`0x10000`** without erasing flash. For a blank board, use the source build below.
 
 ```bash
-esptool --chip esp32s3 --port COM7 write-flash 0x0 Orca-lilygo-t-display-s3.bin
+esptool --chip esp32s3 --port COM7 write-flash 0x10000 FROST-ORCA-v1.7.0-lilygo-t-display-s3.bin
 ```
 *(Replace `COM7` with your serial port, e.g. `/dev/ttyACM0` on Linux/macOS.)*
 
@@ -96,11 +100,15 @@ pio run -e lilygo-t-display-s3 -t upload
 
 **FROST // ORCA**, [Bruce](https://github.com/pr3y/Bruce) tabanlı olarak **LILYGO T-Display-S3** (`320x170` ekran, 16MB Flash, 8MB OPI PSRAM) için geliştirilmiş özel bir ESP32-S3 firmware projesidir. Bruce'un tüm standart araçlarına ek olarak özel **Frost // Orca** arayüz kimliği ve ek sensör gerektirmeyen **Wi-Fi CSI hareket algılama sonarı (`Orca Sonar`)** içerir.
 
-### Öne Çıkan Özellikler (`v1.6.0`)
+### Öne Çıkan Özellikler (`v1.7.0`)
+- **Orca Arcade genişletmesi** (`ORCA -> Orca Arcade`)
+  - **Altı oyun** — **Sonar Dash** ve **Echolocation Hunt**’a dört oyun eklendi. **Orca Fishing**’de doğru anda oltayı çek, **Deep Dive**’da oksijenini yönet, **Ice Breaker**’da buzları kır ve **Polar Drift**’te buzulların arasından geç.
+  - **Dört sayfa, sekiz kart** — Altı oyun, üç sayfalık **Orca Stats** ve **32 başarım** tek menüde. Yedi kostümün tamamında Albino Orca’nın beyaz gövdesi korunur.
+  - **İlerleme** — Oyun süresi, rekorlar ve istatistikler tur tamamlanınca kaydedilir. Yarıda bıraktığın tur ilerlemeni değiştirmez.
 - **Orca Companion (Canlı Ekran Koruyucu ve Arcade İlerlemesi)** (`ORCA -> Companion`):
   - **Canlı ekran koruyucuda** beyaz Albino Orca yüzer, zıplar ve uyurken nefes alır. 25 FPS hedefleyen çizim döngüsü, paylaşılan tek `curGrid` / `prevGrid` tampon çiftinde yalnızca değişen hücreleri günceller ve dinamik bellek ayırmaz.
   - **Altı ruh hali** pil seviyesine ve USB beslemesine göre değişir. Pilsiz kullanım ve hatalı ADC okumaları için koruma bulunur. `GPIO 0` veya `GPIO 14` ile uyandırdığında aynı basış menüde ikinci bir işlem başlatmaz.
-  - **Arcade XP** — **Sonar Dash** ve **Echolocation Hunt** oynayarak 1. seviyeden 20. seviyeye (9.500 XP) ulaşabilirsin. XP ilerlemeni oyun sırasında ve oyun sonu ekranında takip edebilirsin. İlerlemen ve seçtiğin kostüm, NVS içindeki `orca_pet` alanında CRC32 korumalı çift kayıtla saklanır.
+  - **Arcade XP** — Altı oyundan herhangi birini oynayarak 1. seviyeden 20. seviyeye (9.500 XP) ulaşabilirsin. XP ilerlemeni oyun sırasında ve oyun sonu ekranında takip edebilirsin. İlerlemen ve seçtiğin kostüm, NVS içindeki `orca_pet` alanında CRC32 korumalı çift kayıtla saklanır.
   - **Yedi kostüm** — **Albino** (1), **Arctic** (3), **Aurora** (5), **Abyss** (8), **Neon** (10), **Golden** (15) ve **Eclipse** (20) görünümlerini önizleyebilirsin. Aksesuarlar ve parçacık efektleri değişirken Orca’nın beyaz gövdesi korunur.
 - **Orca Core (Donanım Testi ve Sistem Teşhisi)** (`ORCA -> Orca Core`):
   - **Manuel IR Loopback** ile verici ve alıcıyı kumanda olmadan test edebilirsin. IR LED'i alıcıya doğrult ve `IR -> Config` üzerinden pinleri bağlantına göre ayarla. Testte TX için `GPIO 17`, RX için `GPIO 16` kullanıldı.
@@ -114,7 +122,7 @@ pio run -e lilygo-t-display-s3 -t upload
   - **`320x170` Frost HUD**, ekran koruyucudaki Chibi Orca'yı hareketli sonar halkaları ve cihaz filtreleriyle bir araya getirir. RSSI değerleri canlı güncellenirken liste 5 saniyede bir yeniden sıralanır.
 - **Ana Menüde `ORCA` Sekmesi & Orca Arcade** (`src/orca_games.h`, `src/core/menu_items/OrcaMenu.*`):
   - Bruce ana menüsünde `WiFi` sekmesinin hemen yanında özel 1-bit Albino Orca + sonar halkalı **`ORCA`** ana sekmesi (Carousel ve Grid menü uyumlu).
-  - **`TFT_eSprite` (`320x170`) Yırtılmasız Çizim**, ESP32 NVS kalıcı rekor kaydı (`Preferences`) ve oyun içi **2 saniye `GPIO 0` basılı tutma** çıkış çubuğu.
+  - **`TFT_eSprite` (`320x170`) Yırtılmasız Çizim**, ESP32 NVS kalıcı rekor kaydı (`Preferences`) ve ilk iki oyunda **2 saniye `GPIO 0` basılı tutma** çıkış çubuğu.
   - **`SONAR DASH`:** `GPIO 0` yükselme / `GPIO 14` dalma, su üstünde gerçekçi yerçekimi kavisi, su altında balık toplama, buz kütleleri ve deniz mayınları.
   - **`ECHOLOCATION HUNT`:** Karanlık radar arenasında `GPIO 0` sola / `GPIO 14` sağa dönüş, 1.6 sn otomatik sonar + iki tuşla anlık ekstra sonar ve 9 kademeli zorluk.
 - **Orca Sonar `[1D-CSI]`** (`WiFi -> Wifi Atks -> Orca Sonar`):
@@ -132,11 +140,11 @@ pio run -e lilygo-t-display-s3 -t upload
 - **Frost // Orca Açılış & Ekran Koruyucu** (`src/orca_boot.h`):
   - Özel `FROST // ORCA` açılış animasyonu (`src/main.cpp`) ve Chibi Orca ekran koruyucu (`src/core/powerSave.cpp`).
 
-### Hazır `.bin` ile Hızlı Kurulum
-**[Releases](https://github.com/xFrostWave/frost-orca/releases)** sayfasından `Orca-lilygo-t-display-s3.bin` dosyasını indirip karta yazabilirsin:
+### Mevcut kurulumu güncelleme
+**[Releases](https://github.com/xFrostWave/frost-orca/releases)** sayfasından `FROST-ORCA-v1.7.0-lilygo-t-display-s3.bin` uygulama dosyasını indir. Bu komutu yalnızca uyumlu önyükleyici ve `custom_16Mb.csv` bölüm düzeni kurulu T-Display-S3 kartında kullan. Flash belleği silmeden **`0x10000`** adresine yaz. Boş kart için aşağıdaki kaynak koddan kurulum adımlarını izle.
 
 ```bash
-esptool --chip esp32s3 --port COM7 write-flash 0x0 Orca-lilygo-t-display-s3.bin
+esptool --chip esp32s3 --port COM7 write-flash 0x10000 FROST-ORCA-v1.7.0-lilygo-t-display-s3.bin
 ```
 *(Kendi port numarana göre `COM7` kısmını güncelle.)*
 
@@ -159,6 +167,8 @@ pio run -e lilygo-t-display-s3 -t upload
 | **`GPIO 0` (Hold / Uzun)** | `1D`: Instant Re-Calibration • `SENTRY`: Clear `/orca_sentry.log` |
 | **`GPIO 14` (Short / Kısa)** | Cycle `1D-CSI` → `2D-MAP` → `SENTRY` / Mod Geçişi |
 | **`GPIO 14` (Hold / Uzun)** | Cycle Sensitivity `MED → LOW → HI` (`1D` & `SENTRY`) |
+| **Arcade / Stats / Achievements** | Tap G14 for next or G0 for previous. Hold G0 for 800 ms to go back. Hold G14 for 500 ms to open a card. / G14 ileri, G0 geri. G0’a 800 ms basarak çık, G14’e 500 ms basarak kartı aç. |
+| **Four new games / Dört yeni oyun** | Hold both for 350 ms to pause. Tap G14 to resume or hold G0 for 2 s to abandon. / İki tuşa 350 ms basarak duraklat. G14 ile devam et veya G0’a 2 sn basarak turu bırak. |
 | **Companion • `GPIO 14`** | Tap to browse, hold ≥600 ms to equip an unlocked costume / Kısa basarak gezin, açılmış kostümü giymek için ≥600 ms basılı tut |
 | **Companion • `GPIO 0`** | Tap to return to ORCA / ORCA menüsüne dönmek için kısa bas |
 | **Orca Core • `GPIO 14`** | Tap to switch tabs, hold to rescan I²C / Kısa basarak sekme değiştir, basılı tutarak I²C taramasını yenile |
@@ -179,10 +189,13 @@ pio run -e lilygo-t-display-s3 -t upload
 - [x] **`v1.4.0`** — **Orca Echo** BLE proximity radar with connectionless device identification, filtered RSSI tracking, signal-loss indicators and nearby tracker alerts in the `320x170` Frost HUD.
 - [x] **`v1.5.0`** — **Orca Core** hardware and system diagnostics with passive IR monitoring, manual 38 kHz NEC loopback and live RX pulse feedback.
 - [x] **`v1.6.0`** — **Orca Companion** living screensaver with six moods, Arcade XP, 20 levels and seven Albino Orca costumes.
+- [x] **`v1.7.0`** — **Orca Arcade Expansion** with six games, Orca Stats, 32 achievements and shared costume support.
 
 ---
 
 ## Custom Files / Özelleştirilen Dosyalar
+
+- [`src/modules/orca/arcade/`](src/modules/orca/arcade/) — Six games, shared rendering and controls, stats and achievements.
 
 - [`src/modules/orca/orca_companion.h`](src/modules/orca/orca_companion.h) / [`orca_companion.cpp`](src/modules/orca/orca_companion.cpp) — Companion moods, XP, costume selection and dual-record NVS storage.
 - [`src/modules/orca/orca_companion_render.cpp`](src/modules/orca/orca_companion_render.cpp) / [`orca_companion_assets.h`](src/modules/orca/orca_companion_assets.h) — Shared grid rendering, animated previews and pixel-art accessories.
@@ -192,7 +205,7 @@ pio run -e lilygo-t-display-s3 -t upload
 - [`src/modules/ble/orca_echo.h`](src/modules/ble/orca_echo.h) / [`orca_echo.cpp`](src/modules/ble/orca_echo.cpp) — Orca Echo BLE scanning, target lock, RSSI filtering, tracker alerts and Frost HUD.
 - [`src/modules/ble/orca_ble_database.h`](src/modules/ble/orca_ble_database.h) — Manufacturer, BLE Appearance, service and Fast Pair model mappings for device identification.
 - [`src/core/menu_items/BleMenu.cpp`](src/core/menu_items/BleMenu.cpp) — `Orca Echo` entry in the Bluetooth menu below `BLE Scan`.
-- [`src/orca_games.h`](src/orca_games.h) — Tear-free `TFT_eSprite` Orca Arcade (`SONAR DASH` & `ECHOLOCATION HUNT`) with NVS high scores and Companion XP.
+- [`src/orca_games.h`](src/orca_games.h) — Compatibility entry point for `runOrcaGames()`.
 - [`src/core/menu_items/OrcaMenu.h`](src/core/menu_items/OrcaMenu.h) / [`OrcaMenu.cpp`](src/core/menu_items/OrcaMenu.cpp) — Top-level `ORCA` tab, Companion entry and custom 1-bit Albino Orca icon.
 - [`src/core/main_menu.h`](src/core/main_menu.h) / [`main_menu.cpp`](src/core/main_menu.cpp) — Main Menu registration for the `ORCA` tab.
 - [`src/orca_sonar.h`](src/orca_sonar.h) — Wi-Fi CSI passive motion detection (`1D-CSI`), 2D spatial radar (`2D-MAP`), and `SENTRY` alert/logger mode.

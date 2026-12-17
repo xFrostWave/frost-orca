@@ -46,6 +46,8 @@ ArcadeReward awardArcadeXP(uint32_t score, bool newBest);
 bool claimLegacySaver();
 void releaseLegacySaver();
 bool consumeWakeGesture(bool pending, bool buttonsIdle);
+bool acquireArcade();
+void releaseArcade();
 
 class MenuSession {
     bool owned = false;
@@ -64,6 +66,13 @@ struct CostumeInfo {
     const char *name;
 };
 extern const CostumeInfo skins[CostumeCount];
+// Non-owning view of the renderer's PROGMEM rows. Dots are transparent.
+struct CostumeArt {
+    const uint16_t *palette;
+    const char *rows;
+    uint8_t width, height, trail;
+};
+CostumeArt costumeArt(uint8_t skin);
 enum class Feedback : uint8_t { None, Equipped, AlreadyActive, Locked, SaveFailed };
 void showSelector();
 void beginSelector();

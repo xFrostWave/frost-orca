@@ -64,7 +64,7 @@ bool readSlot(nvs_handle_t handle, int slot, StateV1 &out) {
     return out.version == 1 && out.size == sizeof(out);
 }
 
-enum class Owner : uint8_t { Free, Legacy, Menu, Requested, Selector };
+enum class Owner : uint8_t { Free, Legacy, Menu, Requested, Selector, Arcade };
 enum class Gesture : uint8_t { Idle, Listening, Waking, Draining, Selecting };
 std::atomic<Owner> owner{Owner::Free};
 std::atomic<Gesture> gesture{Gesture::Idle};
@@ -221,6 +221,24 @@ bool claimLegacySaver() {
 }
 
 void releaseLegacySaver() { owner.store(Owner::Free); }
+
+bool acquireArcade() {
+    Owner expected = Owner::Free;
+    if (!owner.compare_exchange_strong(expected, Owner::Arcade)) return false;
+    inputLock();
+    gesture.store(Gesture::Selecting); // Consume IDF events while Arcade polls raw pins.
+    previousMillis = millis();
+    inputUnlock();
+    return true;
+}
+
+void releaseArcade() {
+    inputLock();
+    previousMillis = millis();
+    gesture.store(Gesture::Draining);
+    inputUnlock();
+    owner.store(Owner::Free);
+}
 
 MenuSession::MenuSession(bool eligible) {
     Owner expected = Owner::Free;

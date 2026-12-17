@@ -317,6 +317,23 @@ void whale(uint32_t ms, int pitch, int drop = 0) {
 }
 } // namespace
 
+template <size_t H, size_t W>
+static CostumeArt wearable(const char (&art)[H][W], uint8_t trail) {
+    return {ink, reinterpret_cast<const char *>(&art), W - 1, H, trail};
+}
+
+CostumeArt costumeArt(uint8_t skin) {
+    switch (skin) {
+    case Arctic: return wearable(beanie, 14);
+    case Aurora: return {ink, nullptr, 0, 0, 6};
+    case Abyss: return wearable(goggles, 5);
+    case Neon: return wearable(visor, 11);
+    case Golden: return wearable(crown, 8);
+    case Eclipse: return wearable(halo, 7);
+    default: return {ink, nullptr, 0, 0, 3};
+    }
+}
+
 const char *moodName(Mood mood) {
     static constexpr const char *names[] = {"DRIFT", "POWERED", "PLAYFUL", "CALM", "TIRED", "SLEEPY"};
     return names[static_cast<unsigned>(mood)];
