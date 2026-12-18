@@ -37,7 +37,12 @@
 
 **FROST // ORCA** is a personalized ESP32-S3 firmware fork of [Bruce](https://github.com/pr3y/Bruce), purpose-built for the **LILYGO T-Display-S3** (`320x170` TFT, 16MB Flash, 8MB OPI PSRAM). It combines the full Bruce security toolkit with a custom **Frost // Orca** visual identity and a real-time **Wi-Fi CSI passive motion radar (`Orca Sonar`)**.
 
-### What's Inside (`v1.7.0`)
+### What's Inside (`v1.8.0`)
+- **Orca Spectrum** (`ORCA -> Orca Spectrum`) — RX-only CC1101 monitoring on 315 / 433 / 868 / 915 MHz.
+  - **Live Spectrum** tracks peaks across 65 bins. **Waterfall** colors 80 sweeps relative to the noise floor. **Signal History** shows 60 seconds at 10 Hz. **RF Sentinel** flags spikes and repeats, retaining the latest 16 events in RAM.
+  - **Controls** — Tap GPIO 14 to choose a mode and hold 500 ms to open it. Tap GPIO 0 to change bands. In a mode, tap GPIO 14 to freeze or resume and hold for diagnostics. Tap GPIO 0 to reset peaks, inspect history or open the event log. Hold GPIO 0 for 800 ms to go back.
+  - **Diagnostics** — Orca Core checks for the CC1101. Spectrum shows register values, runtime pins, raw RSSI and dBm. One PSRAM sprite and a 10,320-byte workspace serve all modes.
+  - **Hardware validation** — AI-assisted development with all four modes tested on a physical LILYGO T-Display-S3 at 433 and 868 MHz. The 315 and 915 MHz settings were checked in software.
 - **Orca Arcade Expansion** (`ORCA -> Orca Arcade`)
   - **Six games** — Four new games join **Sonar Dash** and **Echolocation Hunt**. Time your hook in **Orca Fishing**, manage oxygen in **Deep Dive**, break reinforced ice in **Ice Breaker** and steer through glaciers in **Polar Drift**.
   - **Four pages, eight cards** — Browse six games, three pages of **Orca Stats** and **32 achievements**. All seven costumes keep the white Albino Orca body.
@@ -81,7 +86,7 @@
 Download the application image from **[Releases](https://github.com/xFrostWave/frost-orca/releases)**. Use this command only on a T-Display-S3 with the matching bootloader and `custom_16Mb.csv` partition layout. Write at **`0x10000`** without erasing flash. For a blank board, use the source build below.
 
 ```bash
-esptool --chip esp32s3 --port COM7 write-flash 0x10000 FROST-ORCA-v1.7.0-lilygo-t-display-s3.bin
+esptool --chip esp32s3 --port COM7 write-flash 0x10000 FROST-ORCA-v1.8.0-lilygo-t-display-s3.bin
 ```
 *(Replace `COM7` with your serial port, e.g. `/dev/ttyACM0` on Linux/macOS.)*
 
@@ -100,7 +105,12 @@ pio run -e lilygo-t-display-s3 -t upload
 
 **FROST // ORCA**, [Bruce](https://github.com/pr3y/Bruce) tabanlı olarak **LILYGO T-Display-S3** (`320x170` ekran, 16MB Flash, 8MB OPI PSRAM) için geliştirilmiş özel bir ESP32-S3 firmware projesidir. Bruce'un tüm standart araçlarına ek olarak özel **Frost // Orca** arayüz kimliği ve ek sensör gerektirmeyen **Wi-Fi CSI hareket algılama sonarı (`Orca Sonar`)** içerir.
 
-### Öne Çıkan Özellikler (`v1.7.0`)
+### Öne Çıkan Özellikler (`v1.8.0`)
+- **Orca Spectrum** (`ORCA -> Orca Spectrum`) — 315 / 433 / 868 / 915 MHz bantlarında CC1101 ile yalnızca alım yapar.
+  - **Live Spectrum** 65 frekans noktasındaki tepe değerlerini izler. **Waterfall** son 80 taramayı gürültü tabanına göre renklendirir. **Signal History** 60 saniyelik geçmişi 10 Hz hızında örnekler. **RF Sentinel** ani ve tekrarlayan sinyal artışlarını gösterir, son 16 olayı RAM’de tutar.
+  - **Tuşlar** — GPIO 14’e kısa basarak modu seç, 500 ms basılı tutarak aç. GPIO 0 ile bant değiştir. Mod içinde GPIO 14 ile dondur veya devam et, uzun basarak tanı ekranını aç. GPIO 0 ile tepe değerlerini sıfırla, geçmişi incele veya olay günlüğünü aç. Geri dönmek için GPIO 0’a 800 ms bas.
+  - **Tanılama** — Orca Core, CC1101 bağlantısını denetler. Spectrum yazmaçları, etkin pinleri, ham RSSI ve dBm değerlerini gösterir. Tüm modlar PSRAM’de tek bir ekran tamponunu ve 10.320 baytlık çalışma alanını paylaşır.
+  - **Donanım testi** — Yapay zekâ desteğiyle geliştirilen dört mod da fiziksel LILYGO T-Display-S3 üzerinde 433 ve 868 MHz’de doğrulandı. 315 ve 915 MHz ayarları yazılımla kontrol edildi.
 - **Orca Arcade genişletmesi** (`ORCA -> Orca Arcade`)
   - **Altı oyun** — **Sonar Dash** ve **Echolocation Hunt**’a dört oyun eklendi. **Orca Fishing**’de doğru anda oltayı çek, **Deep Dive**’da oksijenini yönet, **Ice Breaker**’da buzları kır ve **Polar Drift**’te buzulların arasından geç.
   - **Dört sayfa, sekiz kart** — Altı oyun, üç sayfalık **Orca Stats** ve **32 başarım** tek menüde. Yedi kostümün tamamında Albino Orca’nın beyaz gövdesi korunur.
@@ -141,10 +151,10 @@ pio run -e lilygo-t-display-s3 -t upload
   - Özel `FROST // ORCA` açılış animasyonu (`src/main.cpp`) ve Chibi Orca ekran koruyucu (`src/core/powerSave.cpp`).
 
 ### Mevcut kurulumu güncelleme
-**[Releases](https://github.com/xFrostWave/frost-orca/releases)** sayfasından `FROST-ORCA-v1.7.0-lilygo-t-display-s3.bin` uygulama dosyasını indir. Bu komutu yalnızca uyumlu önyükleyici ve `custom_16Mb.csv` bölüm düzeni kurulu T-Display-S3 kartında kullan. Flash belleği silmeden **`0x10000`** adresine yaz. Boş kart için aşağıdaki kaynak koddan kurulum adımlarını izle.
+**[Releases](https://github.com/xFrostWave/frost-orca/releases)** sayfasından `FROST-ORCA-v1.8.0-lilygo-t-display-s3.bin` uygulama dosyasını indir. Bu komutu yalnızca uyumlu önyükleyici ve `custom_16Mb.csv` bölüm düzeni kurulu T-Display-S3 kartında kullan. Flash belleği silmeden **`0x10000`** adresine yaz. Boş kart için aşağıdaki kaynak koddan kurulum adımlarını izle.
 
 ```bash
-esptool --chip esp32s3 --port COM7 write-flash 0x10000 FROST-ORCA-v1.7.0-lilygo-t-display-s3.bin
+esptool --chip esp32s3 --port COM7 write-flash 0x10000 FROST-ORCA-v1.8.0-lilygo-t-display-s3.bin
 ```
 *(Kendi port numarana göre `COM7` kısmını güncelle.)*
 
@@ -190,10 +200,13 @@ pio run -e lilygo-t-display-s3 -t upload
 - [x] **`v1.5.0`** — **Orca Core** hardware and system diagnostics with passive IR monitoring, manual 38 kHz NEC loopback and live RX pulse feedback.
 - [x] **`v1.6.0`** — **Orca Companion** living screensaver with six moods, Arcade XP, 20 levels and seven Albino Orca costumes.
 - [x] **`v1.7.0`** — **Orca Arcade Expansion** with six games, Orca Stats, 32 achievements and shared costume support.
+- [x] **`v1.8.0`** — **Orca Spectrum** with four RX-only CC1101 modes and hardware diagnostics.
 
 ---
 
 ## Custom Files / Özelleştirilen Dosyalar
+
+- [`src/modules/orca/spectrum/`](src/modules/orca/spectrum/) — CC1101 receiver, spectrum views, signal history and RF Sentinel.
 
 - [`src/modules/orca/arcade/`](src/modules/orca/arcade/) — Six games, shared rendering and controls, stats and achievements.
 
