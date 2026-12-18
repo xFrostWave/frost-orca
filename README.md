@@ -1,5 +1,7 @@
 <div align="center">
 
+<p align="center"><img src="media/orca/frost-orca-banner.png" alt="FROST // ORCA Mascot" width="100%" /></p>
+
 # FROST // ORCA
 
 ### Custom ESP32-S3 Firmware & Wi-Fi CSI Motion Sonar for LILYGO T-Display-S3
