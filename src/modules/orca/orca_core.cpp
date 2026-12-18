@@ -1,4 +1,5 @@
 #include "orca_core.h"
+#include "spectrum/orca_spectrum.h"
 #ifdef ORCA_CORE_AVAILABLE
 #include "core/bus_HAL.h"
 #include "core/display.h"
@@ -430,7 +431,7 @@ void spaceLabel(TFT_eSprite &g, int x, uint64_t freeBytes, uint64_t total) {
 }
 
 void drawHardware(TFT_eSprite &g, const BusScan &scan, const IrMonitor &ir, const Storage &disk,
-                  uint32_t now, bool wifi, bool ble) {
+                  uint32_t now, bool wifi, bool ble, bool radio, bool checking) {
     char buf[48];
     // Chip, demodulated IR waveform and SD card.
     g.drawRect(14, 30, 8, 8, cyan);
@@ -500,10 +501,12 @@ void drawHardware(TFT_eSprite &g, const BusScan &scan, const IrMonitor &ir, cons
         spaceLabel(g, 174, disk.fsFree, disk.fsTotal);
     } else label(g, 31, 114, grey, "CHECKING...");
     g.drawFastHLine(13, 127, 294, grey);
-    label(g, 31, 133, ice, "WI-FI");
-    label(g, 82, 133, wifi ? cyan : grey, wifi ? "ON" : "OFF");
-    label(g, 174, 133, ice, "BLE");
-    label(g, 211, 133, ble ? cyan : grey, ble ? "ON" : "OFF");
+    label(g, 15, 133, ice, "WI-FI");
+    label(g, 54, 133, wifi ? cyan : grey, wifi ? "ON" : "OFF");
+    label(g, 116, 133, ice, "BLE");
+    label(g, 142, 133, ble ? cyan : grey, ble ? "ON" : "OFF");
+    label(g, 219, 133, ice, "CC1101");
+    label(g, 265, 133, radio && !checking ? cyan : grey, checking ? "..." : radio ? "OK" : "N/A");
 }
 
 void segments(TFT_eSprite &g, int x, int y, int n, int step, int h, float ratio, uint16_t color) {
@@ -602,7 +605,7 @@ void run(TFT_eSprite &g, const uint8_t *icon, int rows) {
     uint32_t lastFrame = millis() - 50, lastStats = millis() - 1000;
     bool redraw = true;
     scan.start();
-    bool readStorage = true;
+    bool readStorage = true, radio = false;
     while (true) {
         previousMillis = millis();
         const bool wasSys = sys;
@@ -651,13 +654,15 @@ void run(TFT_eSprite &g, const uint8_t *icon, int rows) {
                 g.setOrigin(0, -y);
                 frame(g, icon, sys, now);
                 if (sys) drawSystem(g, stats);
-                else drawHardware(g, scan, ir, disk, now, wifi, ble);
+                else drawHardware(g, scan, ir, disk, now, wifi, ble, radio, readStorage);
                 g.pushSprite(0, y);
             }
         }
         // Never hold an I2C lease across a potentially slow SD mount.
         if (readStorage && !scan.lease) {
             disk.refresh();
+            // Probe once per HW scan after any SD activity on the shared bus.
+            radio = orcaSpectrum::probe();
             readStorage = false;
         }
         delay(5);

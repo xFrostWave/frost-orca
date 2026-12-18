@@ -2,6 +2,7 @@
 #include "core/utils.h"
 #include "modules/orca/orca_companion.h"
 #include "modules/orca/orca_core.h"
+#include "modules/orca/spectrum/orca_spectrum.h"
 #include "orca_games.h"
 
 namespace {
@@ -56,17 +57,26 @@ void OrcaMenu::optionsMenu(void) {
                            reopen = true;
                        }});
 #endif
+    const int spectrumIndex = options.size();
+    static bool reopenSpectrum;
+    options.push_back({"Orca Spectrum", []() {
+                           orcaSpectrum::show(kOrcaTabBody);
+                           reopenSpectrum = true;
+                       }});
     addOptionToMainMenu();
-#ifdef ORCA_COMPANION_AVAILABLE
     int index = 0;
     do {
+#ifdef ORCA_COMPANION_AVAILABLE
         reopen = false;
-        loopOptions(options, MENU_TYPE_SUBMENU, "ORCA", index, false);
-        index = companionIndex;
-    } while (reopen && interpreter_state <= 0 && !isSleeping && !isScreenOff);
-#else
-    loopOptions(options, MENU_TYPE_SUBMENU, "ORCA", 0, false);
 #endif
+        reopenSpectrum = false;
+        loopOptions(options, MENU_TYPE_SUBMENU, "ORCA", index, false);
+        if (reopenSpectrum) index = spectrumIndex;
+#ifdef ORCA_COMPANION_AVAILABLE
+        else if (reopen) index = companionIndex;
+#endif
+        else break;
+    } while (interpreter_state <= 0 && !isSleeping && !isScreenOff);
 #else
     runOrcaGames(0x05FF);
 #endif

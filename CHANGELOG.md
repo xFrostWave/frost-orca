@@ -2,6 +2,14 @@
 
 All notable changes to **Frost // Orca Bruce** will be documented in this file.
 
+## [v1.8.0] - 2026-12-19
+
+### Orca Spectrum
+- Added four receive-only CC1101 modes for 315 / 433 / 868 / 915 MHz — Live Spectrum, adaptive Waterfall, Signal History and RF Sentinel.
+- Tap GPIO 14 to select or freeze, hold for 500 ms to open or inspect diagnostics. Tap GPIO 0 to change bands or use the mode action. Hold for 800 ms to return.
+- Added CC1101 detection in Orca Core, raw RSSI diagnostics and a 16-event RAM log. The modes share a PSRAM sprite and 10,320 bytes of workspace.
+- Developed with AI assistance and physically validated across all four modes on the LILYGO T-Display-S3 at 433 and 868 MHz. The partition layout, NVS and LittleFS are unchanged.
+
 ## [v1.3.0] - 2026-12-10
 
 ### Added
