@@ -1,4 +1,4 @@
-#include "orca_companion.h"
+#include "orca_pet.h"
 #include <globals.h>
 #include "orca_boot.h"
 
@@ -198,9 +198,9 @@ void hud(uint32_t ms, Mood mood) {
     scene.hudMood = mood;
     scene.hudOffset = offset;
     const char *name = moodName(mood);
-    tft.fillRect(0, 6, 320, 12, frost[0]);
+    tft.fillRect(0, 6, tftWidth, 12, frost[0]);
     caption(12 + offset, "FROST // ORCA", frost[3]);
-    const int x = 308 - offset - int(strlen(name)) * 8;
+    const int x = tftWidth - 12 - offset - int(strlen(name)) * 8;
     caption(x, name, frost[1]);
     tft.fillRect(x - 12, 10, 4, 4, frost[3]);
 }
@@ -265,12 +265,12 @@ int animate(uint32_t ms, Mood mood) {
     return 0;
 }
 
-void whale(uint32_t ms, int pitch, int drop = 0) {
+void whale(uint32_t ms, int pitch, int drop = 0, bool quiet = false) {
     const bool resting = !drop && scene.motion == Motion::Rest;
     const int x = scene.x, y = scene.y;
     const uint8_t frame = resting ? 46 : (ms / 85) % 144;
     stampChibiToGrid(curGrid, x, y, 1, scene.right, frame);
-    if (resting) {
+    if (resting && !quiet) {
         const int eye = x + (scene.right ? 26 : 7);
         const int rise = (ms / 240) % 10;
         for (int i = 0; i < 2; ++i) {
@@ -315,6 +315,71 @@ void whale(uint32_t ms, int pitch, int drop = 0) {
     }
     decorate(ms, pitch, drop, resting);
 }
+
+// Quarter turns in the existing grid keep the mask, eye and accessories together.
+// The 40-cell square includes the raised Eclipse halo. No second sprite.
+void quarterTurn(int left, int top) {
+    for (int y = 0; y < 20; ++y) for (int x = y; x < 39 - y; ++x) {
+        auto &a = curGrid[top + y][left + x];
+        auto &b = curGrid[top + x][left + 39 - y];
+        auto &c = curGrid[top + 39 - y][left + 39 - x];
+        auto &d = curGrid[top + 39 - x][left + y];
+        const uint8_t tmp = d;
+        d = c;
+        c = b;
+        b = a;
+        a = tmp;
+    }
+}
+
+void sleepPose(uint32_t ms, const Animation &anim) {
+    const auto saved = scene;
+    const int t = (ms - anim.started) / 40; // 0..49 at 25 Hz
+    const int ease = min(8, min(t, 49 - t));
+    const int dir = scene.right ? 1 : -1;
+    // Ease away from the viewport edge to reserve space for bubbles and spins.
+    const int safe = constrain(scene.x, 12, ORCA_GRID_W - 48);
+    scene.x += (safe - scene.x) * ease / 8;
+    scene.y += (11 - scene.y) * ease / 8;
+    scene.motion = Motion::Rest;
+    const int nose = scene.x + (scene.right ? 35 : 0);
+    const int arc = max(0, 256 - (t - 25) * (t - 25));
+    if (anim.effect == Effect::SLEEP_FLIP) {
+        scene.y -= arc * (scene.skin == Eclipse ? 2 : 5) / 256;
+    }
+    whale(ms, 0, 0, true);
+    if (anim.effect == Effect::SLEEP_BUBBLE) {
+        for (int i = 0; i < 3; ++i) {
+            const int age = t - 7 - i * 7;
+            if (age < 0 || age > 26) continue;
+            const int x = nose + dir * (5 + swell[(age + 4 * i) % 16]);
+            const int y = scene.y + 17 - min(age, 23);
+            if (age < 23) ring(x, y, 1 + (age + i * 2) / 10, i == 1 ? 1 : 3);
+            else for (int sign : {-1, 1}) {
+                pixel(x + sign * (age - 20), y, 3);
+                pixel(x, y + sign * (age - 20), 1);
+            }
+        }
+    } else if (anim.effect == Effect::SLEEP_STRETCH) {
+        // Extend the tail away from the head, pulling the fin tip down.
+        const int reach = arc * 4 / 256;
+        for (int col = 35 + reach; col >= 20 && reach; --col) {
+            const int src = max(20, col - reach);
+            const int x = nose - dir * col;
+            for (int y = 31; y >= 0; --y) {
+                const int sy = y - (src >= 26 ? reach / 2 : 0);
+                pixel(x, scene.y + y, sy < 0 ? 0 : curGrid[scene.y + sy][nose - dir * src]);
+            }
+        }
+        if (reach) ring(nose - dir * 4, scene.y + 18, reach > 2 ? 2 : 1, 4);
+    } else if (arc) {
+        const int turns = constrain((t - 12) / 6, 0, 4) % 4;
+        for (int i = 0; i < turns; ++i) quarterTurn(scene.x - 2, scene.y - (scene.skin == Eclipse ? 9 : 6));
+        for (int i = 0; i < 3; ++i)
+            pixel(nose - dir * (39 + i * 2), scene.y + 18 + swell[(i * 5 + t) % 16], i == 1 ? 1 : 3);
+    }
+    scene = saved;
+}
 } // namespace
 
 template <size_t H, size_t W>
@@ -346,16 +411,21 @@ void beginScene(uint8_t skin) {
     tft.fillScreen(TFT_BLACK);
 }
 
-void drawFrame(uint32_t elapsed, Mood mood) {
+void drawFrame(uint32_t elapsed, Mood mood, uint32_t swimTime, const Animation &animation) {
     hud(elapsed, mood);
     memset(curGrid, 0, sizeof(curGrid));
-    const int pitch = animate(elapsed, mood);
-    particles(elapsed, ORCA_GRID_W, ORCA_GRID_H);
-    whale(elapsed, pitch);
+    if (animation.effect == Effect::None) {
+        const int pitch = animate(swimTime, mood);
+        particles(elapsed, ORCA_GRID_W, ORCA_GRID_H);
+        whale(elapsed, pitch);
+    } else {
+        particles(elapsed, ORCA_GRID_W, ORCA_GRID_H);
+        sleepPose(elapsed, animation);
+    }
     present(ORCA_GRID_W, ORCA_GRID_H, 1, 26);
 }
 
-void drawPreview(uint32_t ms, uint8_t skin) {
+static void drawPreview(uint32_t ms, uint8_t skin, const Animation &reaction) {
     scene.skin = skin;
     scene.motion = Motion::Swim;
     scene.right = true;
@@ -363,12 +433,50 @@ void drawPreview(uint32_t ms, uint8_t skin) {
     scene.y = 9 + swell[(ms / 120) % 16] / 2;
     memset(curGrid, 0, sizeof(curGrid));
     particles(ms, 54, 40);
+    const auto fx = reaction.effect;
+    const int t = fx == Effect::None ? 0 : int((ms - reaction.started) / 40);
+    const int peak = fx == Effect::Byte ? 17 : 12;
+    const int lift = max(0, 100 - (t - peak) * (t - peak));
+    if (fx != Effect::None) {
+        const int jump = fx == Effect::Sonar ? 7 : 5;
+        scene.y -= lift * (skin == Eclipse ? 1 : jump) / 100;
+        scene.x += lift * 2 / 100;
+    }
+    const int nose = scene.x + 35;
+    if (fx == Effect::Sonar) {
+        for (int i = 0; i < 3; ++i) {
+            const int r = 2 * (t - 5 * i);
+            if (r > 0) ring(nose, scene.y + 17, r, i == 1 ? 2 : 3);
+        }
+    }
     whale(ms, 0);
+    if (fx == Effect::Boop) {
+        const int y = 18 - t / 2;
+        const int x = nose + swell[t % 16];
+        for (int sign : {-1, 1}) {
+            pixel(x + sign, y, 1);
+            pixel(x + 2 * sign, y + 1, 3);
+            pixel(x + sign, y + 2, 3);
+        }
+        pixel(x, y + 1, 3);
+        pixel(x, y + 3, 3);
+        star(x - 6, y - 2, 1, 3);
+    } else if (fx == Effect::Byte) {
+        if (t < 17) {
+            const int x = nose + 4 - t / 3;
+            const int y = 2 + (scene.y + 16) * t / 16;
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -2; dx <= 2; ++dx) pixel(x + dx, y + dy, dy || dx ? 3 : 1);
+        } else if (t < 24) star(nose + 2, scene.y + 18, 2, 3);
+    }
     present(54, 40, 4, 23);
 }
 
 namespace {
 struct Panel {
+    uint32_t xp = UINT32_MAX;
+    uint8_t choice = 255, happiness = 255, energy = 255;
+    bool costumes = false;
     uint8_t selected = CostumeCount;
     Mood mood = Mood::Neutral;
     Feedback feedback = Feedback::None;
@@ -430,22 +538,33 @@ void beginSelector() {
     panel = Panel{};
     caption(8, "ORCA", frost[1], 5);
     caption(48, "COMPANION", frost[3], 5);
-    tft.fillRect(0, 19, 320, 1, ink[4]);
+    tft.fillRect(0, 19, tftWidth, 1, ink[4]);
     for (int x : {2, 167}) for (int y : {21, 144}) {
         tft.fillRect(x == 2 ? x : x - 10, y, 11, 1, frost[3]);
         tft.fillRect(x, y == 21 ? y : y - 10, 1, 11, frost[3]);
     }
     tft.fillRect(178, 87, 134, 1, ink[4]);
-    tft.fillRect(0, 149, 320, 1, ink[4]);
-    caption(8, "G14", frost[3], 155);
-    caption(40, "NEXT / HOLD EQUIP", frost[1], 155);
-    caption(258, "G0", frost[3], 155);
-    caption(282, "BACK", frost[1], 155);
+    tft.fillRect(0, tftHeight - 21, tftWidth, 1, ink[4]);
 }
 
-void drawSelector(uint32_t ms, const StateV1 &stats, Mood mood, uint8_t selected, Feedback feedback) {
+void drawSelector(uint32_t ms, const PetSession &pet, Mood mood, uint8_t selected, Feedback feedback) {
+    const auto &stats = pet.stats;
     const bool first = panel.selected == CostumeCount;
-    if (first) drawStats(stats);
+    const bool changed = first || panel.costumes != pet.costumes;
+    if (changed) {
+        const int y = tftHeight - 15;
+        tft.fillRect(178, 23, tftWidth - 178, 62, frost[0]);
+        tft.fillRect(0, y, tftWidth, 10, frost[0]);
+        caption(8, "G14", frost[3], y);
+        caption(40, pet.costumes ? "NEXT / HOLD EQUIP" : "NEXT / HOLD USE", frost[1], y);
+        caption(tftWidth - 62, "G0", frost[3], y);
+        caption(tftWidth - 38, pet.costumes ? "BACK" : "EXIT", frost[1], y);
+    }
+    if (panel.xp != stats.totalXP) {
+        tft.fillRect(178, 94, tftWidth - 178, 46, frost[0]);
+        drawStats(stats);
+        panel.xp = stats.totalXP;
+    }
     if (first || panel.mood != mood) {
         const char *name = moodName(mood);
         const int x = 314 - int(strlen(name)) * 8;
@@ -453,7 +572,26 @@ void drawSelector(uint32_t ms, const StateV1 &stats, Mood mood, uint8_t selected
         tft.fillRect(x - 11, 8, 4, 4, frost[3]);
         caption(x, name, frost[1], 5);
     }
-    if (selected != panel.selected) {
+    if (!pet.costumes) {
+        const int x = tftWidth - 142;
+        if (changed || panel.choice != pet.choice || panel.feedback != feedback) {
+            static constexpr const char *actions[] = {"BOOP", "BYTE", "SONAR", "SKINS"};
+            for (int i = 0; i < 4; ++i)
+                tft.fillRect(x + 35 * i, 26, 29, 3, i == pet.choice ? frost[3] : ink[4]);
+            tft.fillRect(x, 34, 134, 15, frost[0]);
+            if (feedback == Feedback::SaveFailed) caption(x, "SAVE FAILED", 0xF9CB, 34);
+            else caption(x, actions[pet.choice], frost[1], 34, 3);
+        }
+        if (changed || panel.happiness != pet.care.mood || panel.energy != pet.care.energy) {
+            for (int i = 0; i < 2; ++i) {
+                const int y = 55 + 16 * i;
+                const int w = (i ? pet.care.energy : pet.care.mood) * 78 / 100;
+                caption(x, i ? "ENERGY" : "MOOD", frost[1], y);
+                if (w) tft.fillRect(x + 56, y + 2, w, 6, i ? frost[3] : ink[2]);
+                if (w < 78) tft.fillRect(x + 56 + w, y + 2, 78 - w, 6, ink[4]);
+            }
+        }
+    } else if (changed || selected != panel.selected) {
         for (int i = 0; i < CostumeCount; ++i) {
             const uint16_t color = stats.unlockedSkins & (1u << i) ? frost[2] : ink[4];
             tft.fillRect(178 + i * 20, 28, 14, 4, i == selected ? frost[3] : color);
@@ -461,9 +599,16 @@ void drawSelector(uint32_t ms, const StateV1 &stats, Mood mood, uint8_t selected
         tft.fillRect(178, 42, 134, 20, frost[0]);
         caption(178, skins[selected].name, stats.unlockedSkins & (1u << selected) ? frost[1] : frost[2], 42, 4);
     }
-    if (selected != panel.selected || panel.feedback != feedback) drawStatus(stats, selected, feedback);
-    panel = {selected, mood, feedback};
-    drawPreview(ms, selected);
+    if (pet.costumes && (changed || selected != panel.selected || panel.feedback != feedback))
+        drawStatus(stats, selected, feedback);
+    panel.choice = pet.choice;
+    panel.costumes = pet.costumes;
+    panel.happiness = pet.care.mood;
+    panel.energy = pet.care.energy;
+    panel.selected = selected;
+    panel.mood = mood;
+    panel.feedback = feedback;
+    drawPreview(ms, selected, pet.reaction);
 }
 
 void drawWakeFrame(uint32_t step) {
