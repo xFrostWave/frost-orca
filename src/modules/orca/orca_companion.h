@@ -76,12 +76,9 @@ CostumeArt costumeArt(uint8_t skin);
 enum class Feedback : uint8_t { None, Equipped, AlreadyActive, Locked, SaveFailed };
 void showSelector();
 void beginSelector();
-void drawSelector(uint32_t ms, const StateV1 &stats, Mood mood, uint8_t selected, Feedback feedback);
-void drawPreview(uint32_t ms, uint8_t skin);
 const char *moodName(Mood mood);
 
 void beginScene(uint8_t skin = Albino);
-void drawFrame(uint32_t elapsed, Mood mood);
 constexpr uint32_t wakeFrames = 7, wakeFrameMs = 20;
 void drawWakeFrame(uint32_t step);
 } // namespace orcaCompanion

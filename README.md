@@ -2,11 +2,11 @@
 
 <p align="center"><img src="media/orca/frost-orca-banner.png" alt="FROST // ORCA Mascot" width="100%" /></p>
 
-# FROST // ORCA
+# FROST // ORCA v1.9.0
 
 ### Custom ESP32-S3 Firmware & Wi-Fi CSI Motion Sonar for LILYGO T-Display-S3
 
-[![Release](https://img.shields.io/github/v/release/xFrostWave/frost-orca?style=for-the-badge&color=00BFFF&label=RELEASE)](https://github.com/xFrostWave/frost-orca/releases)
+[![Release v1.9.0](https://img.shields.io/github/v/tag/xFrostWave/frost-orca?style=for-the-badge&color=00BFFF&label=RELEASE)](https://github.com/xFrostWave/frost-orca/releases)
 [![Board](https://img.shields.io/badge/BOARD-LILYGO%20T--Display--S3-00BFFF?style=for-the-badge&logo=espressif&logoColor=white)](https://lilygo.cc/)
 [![Framework](https://img.shields.io/badge/PLATFORMIO-ESP32--S3-00599C?style=for-the-badge&logo=platformio&logoColor=white)](https://platformio.org/)
 [![License](https://img.shields.io/badge/LICENSE-AGPL--3.0-blue?style=for-the-badge)](LICENSE)
@@ -39,7 +39,10 @@
 
 **FROST // ORCA** is a personalized ESP32-S3 firmware fork of [Bruce](https://github.com/pr3y/Bruce), purpose-built for the **LILYGO T-Display-S3** (`320x170` TFT, 16MB Flash, 8MB OPI PSRAM). It combines the full Bruce security toolkit with a custom **Frost // Orca** visual identity and a real-time **Wi-Fi CSI passive motion radar (`Orca Sonar`)**.
 
-### What's Inside (`v1.8.0`)
+### What's Inside (`v1.9.0`)
+- **Orca Pet** (`ORCA -> Companion`) — **BOOP** lifts mood, **BYTE** restores energy and earns XP, and **SONAR** plays a round for XP. Choose **SKINS** to change costumes.
+  - **Care and progress** — CRC-protected NVS records preserve mood, energy, interaction count and XP. Companion saves changes on exit or at 45-second intervals.
+  - **Living screensaver** — Bubble Blowing, Stretch/Yawn and Mini Flip use the existing pixel grid. Either button wakes the Orca mid-animation.
 - **Orca Spectrum** (`ORCA -> Orca Spectrum`) — RX-only CC1101 monitoring on 315 / 433 / 868 / 915 MHz.
   - **Live Spectrum** tracks peaks across 65 bins. **Waterfall** colors 80 sweeps relative to the noise floor. **Signal History** shows 60 seconds at 10 Hz. **RF Sentinel** flags spikes and repeats, retaining the latest 16 events in RAM.
   - **Controls** — Tap GPIO 14 to choose a mode and hold 500 ms to open it. Tap GPIO 0 to change bands. In a mode, tap GPIO 14 to freeze or resume and hold for diagnostics. Tap GPIO 0 to reset peaks, inspect history or open the event log. Hold GPIO 0 for 800 ms to go back.
@@ -107,7 +110,10 @@ pio run -e lilygo-t-display-s3 -t upload
 
 **FROST // ORCA**, [Bruce](https://github.com/pr3y/Bruce) tabanlı olarak **LILYGO T-Display-S3** (`320x170` ekran, 16MB Flash, 8MB OPI PSRAM) için geliştirilmiş özel bir ESP32-S3 firmware projesidir. Bruce'un tüm standart araçlarına ek olarak özel **Frost // Orca** arayüz kimliği ve ek sensör gerektirmeyen **Wi-Fi CSI hareket algılama sonarı (`Orca Sonar`)** içerir.
 
-### Öne Çıkan Özellikler (`v1.8.0`)
+### Öne Çıkan Özellikler (`v1.9.0`)
+- **Orca Pet** (`ORCA -> Companion`) — **BOOP** ile Orca’nın keyfini artır, **BYTE** ile enerji ve XP kazan, **SONAR** ile oynayıp XP topla. Kostüm değiştirmek için **SKINS** seçeneğini aç.
+  - **Bakım ve ilerleme** — Keyif, enerji, etkileşim sayısı ve XP, CRC korumalı NVS kayıtlarında saklanır. Companion yalnızca değişiklik varsa çıkışta veya 45 saniye arayla kayıt yapar.
+  - **Canlı ekran koruyucu** — Baloncuk çıkarma, gerinip esneme ve mini takla animasyonları mevcut piksel ızgarasında çizilir. Animasyon sırasında iki tuştan biriyle Orca’yı uyandırabilirsin.
 - **Orca Spectrum** (`ORCA -> Orca Spectrum`) — 315 / 433 / 868 / 915 MHz bantlarında CC1101 ile yalnızca alım yapar.
   - **Live Spectrum** 65 frekans noktasındaki tepe değerlerini izler. **Waterfall** son 80 taramayı gürültü tabanına göre renklendirir. **Signal History** 60 saniyelik geçmişi 10 Hz hızında örnekler. **RF Sentinel** ani ve tekrarlayan sinyal artışlarını gösterir, son 16 olayı RAM’de tutar.
   - **Tuşlar** — GPIO 14’e kısa basarak modu seç, 500 ms basılı tutarak aç. GPIO 0 ile bant değiştir. Mod içinde GPIO 14 ile dondur veya devam et, uzun basarak tanı ekranını aç. GPIO 0 ile tepe değerlerini sıfırla, geçmişi incele veya olay günlüğünü aç. Geri dönmek için GPIO 0’a 800 ms bas.
@@ -181,8 +187,8 @@ pio run -e lilygo-t-display-s3 -t upload
 | **`GPIO 14` (Hold / Uzun)** | Cycle Sensitivity `MED → LOW → HI` (`1D` & `SENTRY`) |
 | **Arcade / Stats / Achievements** | Tap G14 for next or G0 for previous. Hold G0 for 800 ms to go back. Hold G14 for 500 ms to open a card. / G14 ileri, G0 geri. G0’a 800 ms basarak çık, G14’e 500 ms basarak kartı aç. |
 | **Four new games / Dört yeni oyun** | Hold both for 350 ms to pause. Tap G14 to resume or hold G0 for 2 s to abandon. / İki tuşa 350 ms basarak duraklat. G14 ile devam et veya G0’a 2 sn basarak turu bırak. |
-| **Companion • `GPIO 14`** | Tap to browse, hold ≥600 ms to equip an unlocked costume / Kısa basarak gezin, açılmış kostümü giymek için ≥600 ms basılı tut |
-| **Companion • `GPIO 0`** | Tap to return to ORCA / ORCA menüsüne dönmek için kısa bas |
+| **Companion • `GPIO 14`** | Tap to cycle, hold ≥600 ms to use an action, open SKINS or equip a costume / Kısa basarak gezin, işlem yapmak, SKINS menüsünü açmak veya kostüm giymek için ≥600 ms basılı tut |
+| **Companion • `GPIO 0`** | Tap to return from SKINS or exit Companion / SKINS menüsünden dönmek veya Companion’dan çıkmak için kısa bas |
 | **Orca Core • `GPIO 14`** | Tap to switch tabs, hold to rescan I²C / Kısa basarak sekme değiştir, basılı tutarak I²C taramasını yenile |
 | **Orca Core • `GPIO 0`** | Tap to exit, hold ≥600 ms on HW for one IR test / Kısa basarak çık, HW ekranında tek IR testi için ≥600 ms basılı tut |
 | **Orca Echo • `GPIO 14`** | Tap: Open list / Next • Hold or double-tap: Lock / Unlock / Kısa: Listeyi aç / İleri • Uzun veya çift: Kilitle / Kilidi aç |
@@ -203,6 +209,7 @@ pio run -e lilygo-t-display-s3 -t upload
 - [x] **`v1.6.0`** — **Orca Companion** living screensaver with six moods, Arcade XP, 20 levels and seven Albino Orca costumes.
 - [x] **`v1.7.0`** — **Orca Arcade Expansion** with six games, Orca Stats, 32 achievements and shared costume support.
 - [x] **`v1.8.0`** — **Orca Spectrum** with four RX-only CC1101 modes and hardware diagnostics.
+- [x] **`v1.9.0`** — **Orca Pet** with interactive care, persistent stats and three procedural sleep animations.
 
 ---
 

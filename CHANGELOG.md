@@ -2,6 +2,14 @@
 
 All notable changes to **Frost // Orca Bruce** will be documented in this file.
 
+## [v1.9.0] - 2026-12-21
+
+### Orca Pet
+- Added BOOP, BYTE and SONAR to Companion, with live mood and energy bars. SKINS opens the costume selector.
+- Added a CRC-protected care record in `orca_pet` alongside the existing XP and costume records. Changes save on exit or after a 45-second cooldown.
+- Added procedural Bubble Blowing, Stretch/Yawn and Mini Flip animations. Either button interrupts them immediately.
+- Verified on a LILYGO T-Display-S3, including reboot persistence, wake controls and existing Level 20 progress and costumes.
+
 ## [v1.8.0] - 2026-12-19
 
 ### Orca Spectrum

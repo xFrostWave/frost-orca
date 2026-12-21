@@ -1,4 +1,4 @@
-#include "orca_companion.h"
+#include "orca_pet.h"
 #ifdef ORCA_COMPANION_AVAILABLE
 #include "core/settings.h"
 #include "hal/power/gauge.h"
@@ -69,7 +69,11 @@ enum class Gesture : uint8_t { Idle, Listening, Waking, Draining, Selecting };
 std::atomic<Owner> owner{Owner::Free};
 std::atomic<Gesture> gesture{Gesture::Idle};
 
-bool down() { return !gpio_get_level(GPIO_NUM_0) || !gpio_get_level(GPIO_NUM_14); }
+// The IDF task drains queued clicks during ownership. Sample the same two
+// active-low lines for immediate wake and precise hold/release timing.
+bool nextDown() { return !gpio_get_level(GPIO_NUM_14); }
+bool backDown() { return !gpio_get_level(GPIO_NUM_0); }
+bool down() { return nextDown() || backDown(); }
 
 // A USB charger without a data host can look like a floating battery divider.
 // Keep confidence and the low-mood lockout in RAM across saver entries.
@@ -242,7 +246,7 @@ void releaseArcade() {
 
 MenuSession::MenuSession(bool eligible) {
     Owner expected = Owner::Free;
-    owned = eligible && tftWidth == 320 && tftHeight == 170 && !isWebUIActive &&
+    owned = eligible && tftWidth == TFT_HEIGHT && tftHeight == TFT_WIDTH && !isWebUIActive &&
             owner.compare_exchange_strong(expected, Owner::Menu);
 }
 
@@ -301,25 +305,21 @@ struct SelectorKeys {
     }
 };
 
-Feedback equip(uint8_t selected) {
-    if (selected >= CostumeCount || !(current.unlockedSkins & (1u << selected))) return Feedback::Locked;
-    if (selected == current.activeSkin) return Feedback::AlreadyActive;
-    StateV1 next = current;
-    next.activeSkin = selected;
-    return save(next) ? Feedback::Equipped : Feedback::SaveFailed;
-}
 } // namespace
+
+void refreshProgress(StateV1 &stats) { normalize(stats); }
 
 void showSelector() {
     Owner expected = Owner::Free;
-    if (tftWidth != 320 || tftHeight != 170 || !owner.compare_exchange_strong(expected, Owner::Selector))
+    if (tftWidth != TFT_HEIGHT || tftHeight != TFT_WIDTH ||
+        !owner.compare_exchange_strong(expected, Owner::Selector))
         return;
     inputLock();
     gesture.store(Gesture::Selecting);
     inputUnlock();
 
-    const auto &stats = state();
-    uint8_t selected = stats.activeSkin;
+    PetSession pet;
+    uint8_t selected = pet.stats.activeSkin;
     bool adcReady = power.begin();
     SelectorKeys keys;
     Feedback feedback = Feedback::None;
@@ -329,15 +329,29 @@ void showSelector() {
     while (!isSleeping && !isScreenOff && interpreter_state <= 0 && forceMenuOption < 0) {
         const uint32_t now = millis();
         previousMillis = now;
-        const auto action = keys.poll(now, !gpio_get_level(GPIO_NUM_14), !gpio_get_level(GPIO_NUM_0));
-        if (action == Action::Back) break;
-        if (action == Action::Next) {
-            selected = (selected + 1) % CostumeCount;
+        const auto action = keys.poll(now, nextDown(), backDown());
+        pet.tick(now - start);
+        if (action == Action::Back) {
+            if (!pet.costumes) break;
+            pet.costumes = false;
+            selected = pet.stats.activeSkin;
+            feedback = Feedback::None;
+        } else if (action == Action::Next) {
+            if (pet.costumes) selected = (selected + 1) % CostumeCount;
+            else pet.choice = (pet.choice + 1) % 4;
             feedback = Feedback::None;
         } else if (action == Action::Equip) {
-            feedback = equip(selected);
+            if (pet.costumes) feedback = pet.equip(selected);
+            else if (pet.choice == 3) {
+                pet.costumes = true;
+                pet.reaction.effect = Effect::None;
+            } else pet.interact(now - start);
             messageAt = now;
         } else if (now - messageAt >= 1100) feedback = Feedback::None;
+        if (!pet.checkpoint(now - start, false)) {
+            feedback = Feedback::SaveFailed;
+            messageAt = now;
+        }
 
         if (adcReady && now - power.sampled >= 5000) {
             if (perimanGetPinBus(ANALOG_BAT_PIN, ESP32_BUS_TYPE_ADC_ONESHOT)) power.sample(now);
@@ -348,9 +362,13 @@ void showSelector() {
         }
         if (action != Action::None || now - lastFrame >= 40) {
             lastFrame = now;
-            drawSelector(now - start, stats, power.mood, selected, feedback);
+            drawSelector(now - start, pet, power.mood, selected, feedback);
         }
         vTaskDelay(pdMS_TO_TICKS(10));
+    }
+    if (!pet.checkpoint(millis() - start, true) && !isSleeping && !isScreenOff) {
+        drawSelector(millis() - start, pet, power.mood, selected, Feedback::SaveFailed);
+        vTaskDelay(pdMS_TO_TICKS(700));
     }
     inputLock();
     previousMillis = millis();
@@ -378,6 +396,7 @@ bool MenuSession::showIfRequested() {
     const bool adcReady = power.begin();
     setBrightness(max(1, int(bruceConfig.bright) / 3), false);
     beginScene(skin);
+    SleepCycle cycle;
     const uint32_t start = millis();
     uint32_t lastFrame = start - 40;
     const auto canDraw = [] {
@@ -397,7 +416,9 @@ bool MenuSession::showIfRequested() {
         }
         if (now - lastFrame >= 40) {
             lastFrame = now;
-            drawFrame(now - start, power.mood);
+            const uint32_t elapsed = now - start;
+            const uint32_t swimTime = cycle.advance(elapsed);
+            drawFrame(elapsed, power.mood, swimTime, cycle.animation);
         }
         vTaskDelay(pdMS_TO_TICKS(10));
     }
