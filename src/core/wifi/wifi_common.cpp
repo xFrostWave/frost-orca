@@ -181,7 +181,11 @@ static bool admitStationScan(bool foreground, bool startedHere = false) {
     if (radioHasMemForWifi()) return true;
     const char *error = "Low RAM: free BLE/SD first";
 #endif
+#ifdef ORCA_RADIO_GUARD
+    if (foreground) frostUI::reportRadioError(error, false);
+#else
     if (foreground) displayError(error, true);
+#endif
     return false;
 }
 

@@ -48,6 +48,7 @@ ArcadeReward awardArcadeXP(uint32_t score, bool newBest);
 bool claimLegacySaver();
 void releaseLegacySaver();
 bool consumeWakeGesture(bool pending, bool buttonsIdle);
+bool bootSkipRequested();
 bool acquireArcade();
 void releaseArcade();
 

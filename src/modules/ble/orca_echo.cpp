@@ -6,6 +6,7 @@
 #include "orca_boot.h"
 #include "orca_ble_database.h"
 #include <cmath>
+#include <atomic>
 #include <memory>
 #include <new>
 
@@ -152,6 +153,12 @@ void decodePayload(Report &r, const uint8_t *data, size_t size, size_t advLength
 }
 
 struct Receiver : NimBLEScanCallbacks {
+#ifdef ORCA_RADIO_GUARD
+    // Filter duplicates within a bounded window, not for the whole live session.
+    static constexpr uint32_t windowMs = 450;
+    std::atomic<bool> finished{false};
+    void onScanEnd(const NimBLEScanResults &, int) override { finished.store(true); }
+#endif
     QueueHandle_t queue = nullptr;
     void open() {
         if (queue) xQueueReset(queue);
@@ -593,17 +600,34 @@ void drawFrame(tft_sprite &g, Radar &radar, float phase, int battery) {
     g.nativeSprite()->pushSprite(0, 0);
 }
 
-void runEcho(tft_sprite &g, Radar &radar, Receiver &rx, NimBLEScan &scan) {
+const char *runEcho(tft_sprite &g, Radar &radar, Receiver &rx, NimBLEScan &scan) {
     uint32_t last = millis(), batteryAt = last;
     int battery = getBattery();
     float phase = 0;
+#ifdef ORCA_RADIO_GUARD
+    uint32_t windowAt = last;
+    while (true) {
+#else
     while (scan.isScanning()) {
+#endif
         Report report;
         for (int i = 0; i < 48 && xQueueReceive(rx.queue, &report, 0) == pdTRUE; ++i)
             radar.update(report);
         uint32_t now = millis();
         radar.refresh(now);
         if (!radar.input()) break;
+#ifdef ORCA_RADIO_GUARD
+        // The host flushes pending scan responses before onScanEnd. Only the
+        // UI owner may restart a window; never restart from a late callback.
+        if (rx.finished.exchange(false)) {
+            scan.clearResults();
+            if (const char *error = radioBleScanError(true)) return error;
+            if (!scan.start(Receiver::windowMs)) return "Echo: scan failed";
+            windowAt = now;
+        } else if (now - windowAt > Receiver::windowMs + 1000 && !scan.isScanning()) {
+            return "Echo: scan stopped";
+        }
+#endif
         if (now - batteryAt >= 10000) {
             battery = getBattery();
             batteryAt = now;
@@ -616,6 +640,7 @@ void runEcho(tft_sprite &g, Radar &radar, Receiver &rx, NimBLEScan &scan) {
         }
         delay(10);
     }
+    return nullptr;
 }
 } // namespace
 
@@ -623,7 +648,7 @@ void orcaEcho() {
     // Never take over another BLE session or disconnect the user's Wi-Fi.
 #ifdef ORCA_RADIO_GUARD
     if (const char *error = radioBleScanError()) {
-        displayError(error, true);
+        frostUI::reportRadioError(error, true);
         return;
     }
     if (bleSessionBusy()) {
@@ -660,16 +685,25 @@ void orcaEcho() {
         auto *scan = NimBLEDevice::getScan();
         if (scan) {
             scan->clearResults();
+#ifdef ORCA_RADIO_GUARD
+            rx.finished.store(false);
+            scan->setScanCallbacks(&rx);
+            scan->setMaxResults(ORCA_BLE_SCAN_LIMIT);
+            scan->setDuplicateFilter(true);
+#else
             scan->setScanCallbacks(&rx, true);
             scan->setMaxResults(0);
+#endif
             scan->setActiveScan(true);
             scan->setInterval(100);
             scan->setWindow(80);
 #ifdef ORCA_RADIO_GUARD
             error = radioBleScanError(true);
-#endif
+            started = !error && scan->start(Receiver::windowMs);
+#else
             started = !error && scan->start(0);
-            if (started) runEcho(g, *radar, rx, *scan);
+#endif
+            if (started) error = runEcho(g, *radar, rx, *scan);
         }
 #ifdef ORCA_RADIO_GUARD
         if (!bleEndSession(scan)) {
@@ -690,6 +724,10 @@ void orcaEcho() {
     }
     rx.close();
     g.deleteSprite();
-    if (!started) displayError(error ? error : "Echo: scan failed", true);
+#ifdef ORCA_RADIO_GUARD
+    if (error || !started) frostUI::reportRadioError(error ? error : "Echo: scan failed", true);
+#else
+    if (!started) displayError("Echo: scan failed", true);
+#endif
 }
 #endif

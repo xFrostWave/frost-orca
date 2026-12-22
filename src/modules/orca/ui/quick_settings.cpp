@@ -1,4 +1,5 @@
 #include "dashboard.h"
+#include "orca_notify.h"
 #ifdef ORCA_COMPANION_AVAILABLE
 #include "core/radio_mem.h"
 #include "core/main_menu.h"
@@ -15,9 +16,9 @@ namespace frostUI {
 namespace {
 constexpr char favKey[] = "fav_v1", recKey[] = "rec_v1";
 bool quickBle = false; // Only the idle host started by this panel may be handed off.
-enum Action { ThemeRow, Brightness, Wifi, Ble, Stars, History, Saver, System, Actions };
+enum Action { ThemeRow, Brightness, Wifi, Ble, Stars, History, Saver, System, Notifications, Actions };
 constexpr const char *titles[] = {
-    "Theme", "Brightness", "Wi-Fi", "BLE", "Favorites", "Recent", "Screensaver", "System Info"
+    "Theme", "Brightness", "Wi-Fi", "BLE", "Favorites", "Recent", "Screensaver", "System Info", "Notifications"
 };
 static_assert(sizeof(titles) / sizeof(*titles) == Actions);
 
@@ -53,6 +54,7 @@ const char *toggleWifi() {
     if (mode == WIFI_MODE_NULL) {
         if (const char *error = radioWifiScanError()) return error;
         if (!WiFi.mode(WIFI_STA)) return "Wi-Fi failed";
+        noteWifi();
     } else {
         // Bruce wifiDisconnect() passes eraseap=true. Keep stored credentials.
         WiFi.scanDelete(); // Arduino owns completed scan results separately from the driver.
@@ -115,7 +117,7 @@ void DashboardView::beforeLaunch(const Option &item) {
     // Echo requires exclusive ownership. Never stop an active profile or
     // a stack another module started.
     if (quickBle && item.hoverPointer == &mainMenu.bleMenu) {
-        if (const char *error = stopIdleBle()) displayError(error, true);
+        if (const char *error = stopIdleBle()) reportRadioError(error, true);
     }
     if (recent.promote(moduleId(item)) && !saveList(recKey, recent))
         log_w("Could not persist recent modules");
@@ -126,6 +128,7 @@ int DashboardView::pageCount(const std::vector<Option> &entries) const {
     case Page::Stars: return int(entries.size()) - 1;
     case Page::History: return recent.size();
     case Page::Info: return 7;
+    case Page::Inbox: return journal.count ? journal.count + 1 : 0;
     default: return Actions;
     }
 }
@@ -135,18 +138,12 @@ int DashboardView::quickSettings(std::vector<Option> &entries, orcaCompanion::Me
     syncBacklight(true);
     page = Page::Quick;
     cursor = 0;
-    notice = nullptr;
     int parent = 0, launch = -1;
     const int pinned = int(entries.size()) - 1;
     bool repaint = true;
     sampled = millis() - 2000;
-    uint32_t feedback = 0;
     while (forceMenuOption < 0 && interpreter_state <= 0 && !isWebUIActive) {
         if (idle.showIfRequested()) break;
-        if (notice && millis() - feedback >= 1400) {
-            notice = nullptr;
-            repaint = true;
-        }
         paint(entries, pinned, repaint);
         repaint = false;
         vTaskDelay(pdMS_TO_TICKS(10));
@@ -155,7 +152,8 @@ int DashboardView::quickSettings(std::vector<Option> &entries, orcaCompanion::Me
         previousMillis = millis();
         syncBacklight();
         repaint = true;
-        notice = nullptr;
+        const char *notice = nullptr;
+        char text[35];
         const int count = pageCount(entries);
         if (key == Input::Back || (key == Input::Select && (!count || page == Page::Info))) {
             if (page == Page::Quick) break;
@@ -164,12 +162,22 @@ int DashboardView::quickSettings(std::vector<Option> &entries, orcaCompanion::Me
             cursor = parent;
         } else if (key == Input::Next || key == Input::Previous) {
             if (count) cursor = (cursor + count + (key == Input::Next ? 1 : -1)) % count;
+        } else if (page == Page::Inbox) {
+            if (cursor == journal.count) {
+                journal.clear();
+                cursor = 0;
+            }
         } else if (page == Page::Stars) {
             Favorites next = favorites;
             const auto id = moduleId(entries[cursor]);
             if (!id) notice = "Unavailable";
             else if (!next.toggle(id)) notice = "6 stars full";
-            else if (saveList(favKey, next)) favorites = next;
+            else if (saveList(favKey, next)) {
+                favorites = next;
+                snprintf(text, sizeof(text), "%s / %.20s", next.find(id) >= 0 ? "Pinned" : "Unpinned",
+                         entries[cursor].label.c_str());
+                notify(text);
+            }
             else notice = "Save failed";
         } else if (page == Page::History) {
             launch = lookup(entries, recent.ids[cursor], moduleId);
@@ -179,18 +187,32 @@ int DashboardView::quickSettings(std::vector<Option> &entries, orcaCompanion::Me
             switch (cursor) {
             case ThemeRow:
                 if (!cycleTheme()) notice = "Save failed";
+                else {
+                    snprintf(text, sizeof(text), "Theme / %s", palette().name);
+                    notify(text);
+                }
                 break;
             case Brightness:
                 setBrightness(bruceConfig.bright >= 100 ? 20 : (bruceConfig.bright / 20 + 1) * 20);
                 syncBacklight();
+                if (brightness < 0) notice = "PWM failed";
+                else {
+                    snprintf(text, sizeof(text), "Brightness / %d%%", brightness);
+                    notify(text);
+                }
                 break;
             case Wifi:
-            case Ble:
+            case Ble: {
                 close();
-                notice = cursor == Wifi ? toggleWifi() : toggleBle();
+                const char *error = cursor == Wifi ? toggleWifi() : toggleBle();
+                if (error) radioNotice(error, cursor == Ble);
+                else if (cursor == Wifi) notify(WiFi.getMode() == WIFI_MODE_NULL ? "Wi-Fi OFF" : "Wi-Fi ON");
+                else notify(NimBLEDevice::isInitialized() ? "BLE ON" : "BLE OFF");
                 if (!createCanvas()) return -1;
                 sampled = millis() - 2000;
                 break;
+            }
+            case Notifications: journal.read(); page = Page::Inbox; break;
             case Stars: page = Page::Stars; break;
             case History: page = Page::History; break;
             case Saver:
@@ -207,7 +229,7 @@ int DashboardView::quickSettings(std::vector<Option> &entries, orcaCompanion::Me
             if (page == Page::Main) break;
             if (page != Page::Quick) cursor = 0;
         }
-        feedback = millis();
+        if (notice) notify(notice, strstr(notice, "failed") ? Severity::Err : Severity::Warn);
     }
     if (page == Page::Stars) sortModules(entries);
     page = Page::Main;
@@ -258,6 +280,12 @@ void DashboardView::drawSettings(const std::vector<Option> &entries, const Palet
         if (page == Page::Quick) {
             name = titles[slot];
             switch (slot) {
+            case Notifications:
+                if (journal.unread) {
+                    snprintf(buf, sizeof(buf), "Notifications (%u)", unsigned(journal.unread));
+                    name = buf;
+                }
+                break;
             case ThemeRow: value = p.name; break;
             case Brightness:
                 if (small) name = "Light";
@@ -331,7 +359,40 @@ void DashboardView::drawSettings(const std::vector<Option> &entries, const Palet
     const char *hint = small ? "SEL  ESC:Back" : info ? "SEL / ESC  Back" :
                        page == Page::Stars ? "SEL Star +/-    ESC Back" :
                        page == Page::History ? "SEL Open    ESC Back" : "SEL Change/Open    ESC Back";
-    label(g, layout.quickSettings, notice ? notice : hint, notice ? p.warn : p.muted);
+    label(g, layout.quickSettings, hint, p.muted);
+}
+
+void DashboardView::drawInbox(const Palette &p) {
+    auto &g = *canvas;
+    const int w = layout.status.w, y = layout.status.bottom() + 4;
+    const int bottom = layout.menu.bottom();
+    const int rows = max(1, (bottom - y - 36) / 17);
+    const int count = journal.count ? journal.count + 1 : 0;
+    cursor = clampSize(cursor, 0, max(0, count - 1));
+    const int start = clampSize(cursor - rows / 2, 0, max(0, count - rows));
+    g.fillRect(0, y, w, bottom - y, p.background);
+    label(g, {8, y, w - 16, 16}, "NOTIFICATIONS", p.accent);
+    if (!count) label(g, {8, y + 24, w - 16, 16}, "No notifications", p.muted);
+    for (int i = start; i < count && i < start + rows; ++i) {
+        const int top = y + 18 + (i - start) * 17;
+        if (i == cursor) g.drawRect(4, top, w - 8, 16, p.accent);
+        if (i == journal.count) {
+            label(g, {10, top, w - 20, 16}, "Clear All", p.warn);
+            continue;
+        }
+        const auto &n = journal.newest(i);
+        const auto color = n.severity == Severity::Info ? p.accent :
+                           n.severity == Severity::Warn ? p.warn : p.error;
+        const unsigned sec = n.at / 1000;
+        char stamp[14];
+        snprintf(stamp, sizeof(stamp), "%02u:%02u", sec / 60, sec % 60);
+        g.fillRect(8, top + 3, 1, 10, color);
+        label(g, {13, top, 48, 16}, stamp, p.muted);
+        label(g, {66, top, 24, 16}, n.severity == Severity::Info ? "INFO" :
+              n.severity == Severity::Warn ? "WARN" : "ERR", color);
+        label(g, {98, top, w - 106, 16}, n.text, p.text);
+    }
+    label(g, {8, bottom - 16, w - 16, 16}, "14/0 Scroll   Hold 14 Select   Hold 0 Back", p.muted);
 }
 } // namespace frostUI
 #endif

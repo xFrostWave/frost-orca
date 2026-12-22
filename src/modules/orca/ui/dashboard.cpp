@@ -1,4 +1,5 @@
 #include "dashboard.h"
+#include "orca_notify.h"
 #ifdef ORCA_COMPANION_AVAILABLE
 #include "../orca_pet.h"
 #include "core/display.h"
@@ -139,10 +140,12 @@ uint8_t DashboardView::moduleId(const Option &item) {
 
 void DashboardView::sampleStatus() {
     status.wifi = WiFi.getMode() != WIFI_MODE_NULL;
+    if (status.wifi) noteWifi();
     status.ble = NimBLEDevice::isInitialized();
     status.usb = hal_gauge_is_charging();
     const int mv = status.usb ? -1 : hal_gauge_get_millivolts();
     status.batteryPercent = mv >= 2800 && mv <= 4220 ? hal_gauge_get_percent() : -1;
+    batteryNotice(status.batteryPercent, status.usb);
     status.time = nullptr;
     if (clock_set) {
         const auto now = rtc.getTimeStruct();
@@ -254,8 +257,32 @@ void DashboardView::paint(const std::vector<Option> &entries, int index, bool re
         sampleStatus();
         sampled = now;
     }
+    if (page == Page::Inbox) journal.read();
+    const bool banner = journal.visible(now);
+    const bool statusDirty = full || refresh || banner != toastShown;
+    toastShown = banner;
     if (full) g.fillScreen(p.background);
-    if (full || refresh) drawStatusBar(g, layout, status, p);
+    if (statusDirty) {
+        drawStatusBar(g, layout, status, p);
+        const Rect bar = layout.status;
+        if (banner) {
+            const auto &msg = journal.newest();
+            const auto color = msg.severity == Severity::Info ? p.accent :
+                               msg.severity == Severity::Warn ? p.warn : p.error;
+            g.fillRect(0, 0, bar.w, bar.h - 1, p.surface);
+            g.fillRect(4, 3, 1, bar.h - 6, color);
+            label(g, {10, 0, bar.w - 14, bar.h}, msg.text, p.text);
+        } else if (journal.unread && layout.brand.w >= 170) {
+            g.fillRect(layout.brand.right() - 10, bar.h / 2 - 2, 4, 4, p.accent);
+        }
+    }
+    if (page == Page::Inbox) {
+        if (statusDirty) {
+            drawInbox(p);
+            g.nativeSprite()->pushSprite(0, 0);
+        }
+        return;
+    }
     if (page != Page::Main) {
         if (full || refresh) drawSettings(entries, p);
     } else if (full || moving) drawMenu(entries, now, p);
@@ -270,7 +297,7 @@ void DashboardView::paint(const std::vector<Option> &entries, int index, bool re
     }
     // An opaque push also replaces black pixels. Idle frames transfer just
     // the mascot rectangle, leaving the menu and its labels untouched.
-    if (full || refresh || moving) g.nativeSprite()->pushSprite(0, 0);
+    if (statusDirty || moving) g.nativeSprite()->pushSprite(0, 0);
     else if (r.visible()) g.nativeSprite()->pushSprite(r.x, r.y, r.x, r.y, r.w, r.h);
 }
 } // namespace frostUI

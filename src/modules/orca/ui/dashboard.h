@@ -11,6 +11,7 @@ namespace frostUI {
 // One main-menu invocation owns the canvas. Nested Bruce menus never borrow it.
 class DashboardView {
 public:
+    void boot();
     bool open();
     void close() { canvas.reset(); }
     bool ready() const { return bool(canvas); }
@@ -38,11 +39,12 @@ private:
     Status status{"FROST // ORCA", nullptr, -1, false, false, false};
     Favorites favorites;
     Recent recent;
-    enum class Page { Main, Quick, Stars, History, Info };
+    enum class Page { Main, Quick, Stars, History, Info, Inbox };
     Page page = Page::Main;
     int cursor = 0;
     bool fsMounted = false, sdMounted = false;
-    const char *notice = nullptr;
+    bool toastShown = false;
+    void drawInbox(const Palette &p);
 
     static uint8_t moduleId(const Option &item);
     void sortModules(std::vector<Option> &entries);

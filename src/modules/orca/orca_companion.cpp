@@ -256,7 +256,15 @@ void MenuSession::leave() {
     owner.store(Owner::Free);
 }
 
-// Called only by the input task. Wait for the IDF click window as well as pin release.
+// Before the input task starts, leave the skip gesture to the normal IDF drain.
+bool bootSkipRequested() {
+    if (!down()) return false;
+    gesture.store(Gesture::Draining);
+    consumeWakeGesture(false, false);
+    return true;
+}
+
+// Wait for the IDF click window as well as pin release.
 bool consumeWakeGesture(bool pending, bool buttonsIdle) {
     static uint32_t lastDown = 0;
     const Gesture g = gesture.load();

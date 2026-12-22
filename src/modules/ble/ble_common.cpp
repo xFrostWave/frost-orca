@@ -206,7 +206,7 @@ bool ble_scan_setup() {
 
 #ifdef ORCA_RADIO_GUARD
     if (const char *error = radioStartIdleBle()) {
-        displayError(error, true);
+        frostUI::reportRadioError(error, true);
         return false;
     }
 #else
@@ -232,12 +232,14 @@ bool ble_scan_setup() {
 
     pBLEScan->setScanCallbacks(&g_scanCallbacks);
 #ifdef ORCA_RADIO_GUARD
-    pBLEScan->setMaxResults(MAX_DISPLAY_DEVICES);
+    pBLEScan->setMaxResults(ORCA_BLE_SCAN_LIMIT);
+    pBLEScan->setDuplicateFilter(true);
+#else
+    pBLEScan->setDuplicateFilter(false);
 #endif
     pBLEScan->setActiveScan(true);
     pBLEScan->setInterval(SCAN_INT);
     pBLEScan->setWindow(SCAN_WINDOW);
-    pBLEScan->setDuplicateFilter(false);
 
     esp_read_mac(sta_mac, ESP_MAC_BT);
 
@@ -276,7 +278,8 @@ void ble_scan() {
     if (!ble_scan_setup()) return;
     if (const char *error = radioBleScanError(true)) {
         const bool closed = bleEndSession(pBLEScan);
-        displayError(closed ? error : "BLE stop failed", true);
+        frostUI::reportRadioError(error, true);
+        if (!closed) frostUI::notify("BLE stop failed", frostUI::Severity::Err);
         return;
     }
 #endif

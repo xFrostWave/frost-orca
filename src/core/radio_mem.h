@@ -22,6 +22,8 @@
 #include "modules/orca/orca_core.h"
 #if defined(ORCA_CORE_AVAILABLE) && defined(BUTTONS_IDF_COMPONENT)
 #define ORCA_RADIO_GUARD
+#include "modules/orca/ui/orca_notify.h"
+constexpr uint8_t ORCA_BLE_SCAN_LIMIT = 32;
 #include <stdio.h>
 #include <NimBLEDevice.h>
 #include <NimBLEScan.h>
