@@ -10,6 +10,8 @@ uint8_t prevGrid[ORCA_GRID_H][ORCA_GRID_W];
 
 #ifdef ORCA_COMPANION_AVAILABLE
 #include "orca_companion_assets.h"
+#include "ui/frost_theme.h"
+#include "ui/mascot_effects.h"
 
 namespace orcaCompanion {
 namespace {
@@ -427,19 +429,27 @@ void drawFrame(uint32_t elapsed, Mood mood, uint32_t swimTime, const Animation &
 
 // Dashboard and saver run on the same foreground task. Borrow the current
 // indexed grid only, leaving the differential history and scene state intact.
-void drawDashboardMascot(tft_sprite &g, int x, int y, int w, int h, uint32_t ms, uint8_t skin) {
-    constexpr int cols = 46, rows = 40;
-    static_assert(ink[1] == 0xFFFF, "Keep the Albino mask white");
+void drawDashboardMascot(tft_sprite &g, int x, int y, int w, int h, uint32_t ms, uint8_t skin,
+                         const frostUI::MascotPose &pose) {
+    constexpr int cols = frostUI::mascotCols, rows = frostUI::mascotRows;
+    static_assert(ink[1] == frostUI::Palette::orcaBody, "Keep the Albino mask white");
+    static_assert(sizeof(ink) / sizeof(*ink) == frostUI::Primary, "Effect indices overlap costume inks");
     const Scene saved = scene;
     scene.skin = skin;
     scene.right = true;
     scene.motion = Motion::Swim;
-    scene.x = 5 + swell[ms / 190 % 16];
-    scene.y = 9 + swell[ms / 120 % 16] / 2;
+    scene.x = pose.x;
+    scene.y = pose.y;
     memset(curGrid, 0, sizeof(curGrid));
-    particles(ms, cols, rows);
     whale(ms, 0);
+    for (int i = 0; i < pose.turns; ++i) quarterTurn(scene.x - 2, scene.y - 8);
     scene = saved;
+    frostUI::MascotEffects effects(curGrid);
+    effects.draw(pose);
+    const auto &p = frostUI::palette();
+    const bool mono = frostUI::currentTheme() == frostUI::Theme::Albino;
+    const uint16_t colors[] = {mono ? p.secondary : p.accent, mono ? p.muted : p.secondary,
+                               mono ? p.border : p.muted};
 
     // Integer cell boundaries give crisp nearest-neighbour scaling even at
     // non-integral magnification. Merge adjacent cells of the same ink.
@@ -455,7 +465,8 @@ void drawDashboardMascot(tft_sprite &g, int x, int y, int w, int h, uint32_t ms,
             while (col < cols && curGrid[row][col] == c) ++col;
             if (!c) continue;
             const int left = start * width / cols;
-            g.fillRect(x + left, y + top, col * width / cols - left, (row + 1) * height / rows - top, ink[c]);
+            const uint16_t color = c < frostUI::Primary ? ink[c] : colors[c - frostUI::Primary];
+            g.fillRect(x + left, y + top, col * width / cols - left, (row + 1) * height / rows - top, color);
         }
     }
 }

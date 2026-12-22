@@ -1,6 +1,7 @@
 #include "dashboard.h"
 #ifdef ORCA_COMPANION_AVAILABLE
 #include "../orca_pet.h"
+#include "core/main_menu.h"
 #include <NimBLEDevice.h>
 #include <WiFi.h>
 #include <esp_heap_caps.h>
@@ -40,6 +41,29 @@ const uint8_t *iconFor(const char *name) {
     for (const auto &icon : icons)
         if (!strcmp(name, icon.name)) return icon.bits;
     return generic;
+}
+
+// Bruce passes the actual MenuItemInterface through Option::hoverPointer.
+// The pinned Quick Settings action is the only row without a module.
+MascotMode modeFor(const Option &entry, bool pinned) {
+    using M = MascotMode;
+    const auto *item = static_cast<const MenuItemInterface *>(entry.hoverPointer);
+    if (pinned || item == &mainMenu.configMenu) return M::Gears;
+    if (item == &mainMenu.wifiMenu) return M::Wifi;
+    if (item == &mainMenu.orcaMenu) return M::Orca;
+    if (item == &mainMenu.bleMenu) return M::Bluetooth;
+    if (item == &mainMenu.rfMenu) return M::Wave;
+    if (item == &mainMenu.nrf24Menu) return M::Spectrum;
+    if (item == &mainMenu.irMenu) return M::Infrared;
+    if (item == &mainMenu.rfidMenu) return M::Nfc;
+    if (item == &mainMenu.fileMenu) return M::Folders;
+    if (item == &mainMenu.gpsMenu) return M::Ping;
+#ifndef LITE_VERSION
+    if (item == &mainMenu.loraMenu) return M::Wave;
+    if (item == &mainMenu.fmMenu) return M::Spectrum;
+    if (item == &mainMenu.wireToolsMenu) return M::Gears;
+#endif
+    return M::Beacon;
 }
 } // namespace
 
@@ -172,6 +196,10 @@ void DashboardView::paint(const std::vector<Option> &entries, int index, bool re
         }
         slide = !initial && abs(first - prior) == 1 ? (first - prior) * layout.list.h / layout.rows : 0;
         movedAt = initial ? now - 140 : now;
+        if (layout.mascot.visible()) {
+            mode = modeFor(entries[index], index == int(entries.size()) - 1);
+            mascotSince = now;
+        }
         selected = index;
         saveError = false;
     }
@@ -191,8 +219,11 @@ void DashboardView::paint(const std::vector<Option> &entries, int index, bool re
     const Rect r = layout.mascot;
     if (r.visible()) {
         if (full) drawCompanion(p);
+        g.nativeSprite()->setViewport(r.x, r.y, r.w, r.h, false);
         g.fillRect(r.x, r.y, r.w, r.h, p.surface);
-        orcaCompanion::drawDashboardMascot(g, r.x, r.y, r.w, r.h, now, skin);
+        const auto pose = poseAt(mode, now - mascotSince);
+        orcaCompanion::drawDashboardMascot(g, r.x, r.y, r.w, r.h, now, skin, pose);
+        g.nativeSprite()->resetViewport();
     }
     // An opaque push also replaces black pixels. Idle frames transfer just
     // the mascot rectangle, leaving the menu and its labels untouched.

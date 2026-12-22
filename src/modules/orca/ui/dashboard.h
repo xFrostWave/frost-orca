@@ -2,6 +2,7 @@
 #include "../orca_companion.h"
 #ifdef ORCA_COMPANION_AVAILABLE
 #include "frost_ui.h"
+#include "mascot.h"
 #include <globals.h>
 #include <memory>
 
@@ -20,6 +21,8 @@ private:
     uint8_t skin = 0, level = 1, mood = 0, energy = 0;
     int first = 0, selected = -1, slide = 0;
     uint32_t movedAt = 0, lastFrame = 0, sampled = 0;
+    uint32_t mascotSince = 0;
+    MascotMode mode = MascotMode::Beacon;
     char clock[7] = {};
     Status status{"FROST // ORCA", nullptr, -1, false, false, false};
     bool saveError = false;
