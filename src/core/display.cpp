@@ -1068,8 +1068,13 @@ Opt_Coord drawOptions(
 
     tft.drawPixel(0, 0, bruceConfig.bgColor);
     if (firstRender) {
+#ifdef ORCA_COMPANION_AVAILABLE
+        tft.fillRect(boxX, boxTopY, boxW, boxH, bgcolor);
+        tft.drawRect(boxX, boxTopY, boxW, boxH, selcolor);
+#else
         tft.fillRoundRect(boxX, boxTopY, boxW, boxH, 5, bgcolor);
         tft.drawRoundRect(boxX, boxTopY, boxW, boxH, 5, fgcolor);
+#endif
     } else if (init != last_init) {
         tft.fillRect(boxX + 2, contentTopY, boxW - 4, totalRows * rowHeightPx, bgcolor);
     }
@@ -1117,6 +1122,15 @@ Opt_Coord drawOptions(
             options[i].y = cursorY;
             options[i].w = boxW;
             options[i].h = FM * LH + 4;
+#ifdef ORCA_COMPANION_AVAILABLE
+            // Keep the active fill independent of file/option-specific colors.
+            // The marquee below uses the same dark ink and accent as the first paint.
+            const uint16_t highlightColor = fgcolor;
+            if (i == last_index || i == index) {
+                tft.fillRect(boxX + 2, cursorY + 2, boxW - 4, rowHeightPx - 2,
+                             i == index ? highlightColor : bgcolor);
+            }
+#else
             // Erase previously highlited element,
             if (i == last_index) {
                 tft.fillRoundRect(boxX + 2, cursorY + 2, boxW - 4, FM * LH + 2, 3, bruceConfig.bgColor);
@@ -1125,6 +1139,7 @@ Opt_Coord drawOptions(
                 uint16_t highlightColor = options[i].hasColor ? options[i].color : bruceConfig.priColor;
                 tft.fillRoundRect(boxX + 2, cursorY + 2, boxW - 4, FM * LH + 2, 3, highlightColor);
             }
+#endif
 
             if (options[i].selected) tft.setTextColor(selcolor, bgcolor); // if selected, change Text color
             else if (options[i].hasColor) tft.setTextColor(options[i].color, bgcolor);
@@ -1137,7 +1152,11 @@ Opt_Coord drawOptions(
                 coord.x = boxX + BORDER_OFFSET_FROM_SCREEN_EDGE + FM * LW;
                 coord.y = tft.getCursorY() + 4;
                 coord.size = (boxW - 10) / (LW * FM) - 1;
+#ifdef ORCA_COMPANION_AVAILABLE
+                coord.fgcolor = highlightColor;
+#else
                 coord.fgcolor = options[i].hasColor ? options[i].color : fgcolor;
+#endif
                 coord.bgcolor = bgcolor;
             } else text += " ";
             text += String(options[i].label) + "                                                      ";
@@ -1145,7 +1164,9 @@ Opt_Coord drawOptions(
 
             // Draw text with appropriate colors for selection
             if (i == index) {
+#ifndef ORCA_COMPANION_AVAILABLE
                 uint16_t highlightColor = options[i].hasColor ? options[i].color : bruceConfig.priColor;
+#endif
                 tft.setTextColor(bgcolor, highlightColor);
             }
             tft.println(text.substring(0, (boxW - 10) / (LW * FM) - 1));
@@ -1208,8 +1229,19 @@ void drawSubmenu(int index, std::vector<Option> &options, const char *title) {
         bruceConfig.bgColor
     );
     tft.drawString(title, BORDER_PAD_X, STATUS_BAR_HEIGHT);
+#ifdef ORCA_COMPANION_AVAILABLE
+    tft.drawFastHLine(BORDER_PAD_X, STATUS_BAR_HEIGHT + LH * FP + 1,
+                      tftWidth - 2 * BORDER_PAD_X, bruceConfig.secColor);
+#endif
 
     int selectedTextSize = options[index].label.length() <= tftWidth / (LW * FG) - 1 ? FG : FM;
+#ifdef ORCA_COMPANION_AVAILABLE
+    constexpr int frameX = BORDER_OFFSET_FROM_SCREEN_EDGE + 2 + 6;
+    const int frameWidth = tftWidth - 2 * frameX;
+    // Reserve the frame stroke and two clear pixels on each side.
+    while (selectedTextSize > FP && int(options[index].label.length()) * LW * selectedTextSize > frameWidth - 6)
+        --selectedTextSize;
+#endif
     int selectedTextH = selectedTextSize * LH;
     int neighborTextH = FM * LH;
     int rowGap = FP * (LH / 2);
@@ -1264,12 +1296,16 @@ void drawSubmenu(int index, std::vector<Option> &options, const char *title) {
         bruceConfig.bgColor
     );
     tft.drawCentreString(options[index].label, tftWidth / 2, middle - selectedTextH / 2, SMOOTH_FONT);
+#ifdef ORCA_COMPANION_AVAILABLE
+    tft.drawRect(frameX, middle - rowClearH / 2, frameWidth, rowClearH, bruceConfig.priColor);
+#else
     tft.drawFastHLine(
         tftWidth / 2 - strlen(options[index].label.c_str()) * selectedTextSize * LW / 2,
         middle + selectedTextH / 2 + 1,
         strlen(options[index].label.c_str()) * selectedTextSize * LW,
         bruceConfig.priColor
     );
+#endif
 
     tft.setTextSize(FM);
     for (int k = 1; k <= neighbors; k++) {
@@ -1294,6 +1330,10 @@ void drawSubmenu(int index, std::vector<Option> &options, const char *title) {
         tftHeight,
         bruceConfig.bgColor
     );
+#ifdef ORCA_COMPANION_AVAILABLE
+    tft.drawFastVLine(tftWidth - 3, index * tftHeight / menuSize,
+                      max(1, int(tftHeight / menuSize)), bruceConfig.priColor);
+#else
     tft.fillRect(
         tftWidth - BORDER_OFFSET_FROM_SCREEN_EDGE,
         index * tftHeight / menuSize,
@@ -1301,6 +1341,7 @@ void drawSubmenu(int index, std::vector<Option> &options, const char *title) {
         tftHeight / menuSize,
         bruceConfig.priColor
     );
+#endif
 
 #if defined(HAS_TOUCH)
     tft.setTextColor(getColorVariation(bruceConfig.priColor), bruceConfig.bgColor);

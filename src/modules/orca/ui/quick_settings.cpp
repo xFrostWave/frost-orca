@@ -359,7 +359,7 @@ void DashboardView::drawSettings(const std::vector<Option> &entries, const Palet
     const char *hint = small ? "SEL  ESC:Back" : info ? "SEL / ESC  Back" :
                        page == Page::Stars ? "SEL Star +/-    ESC Back" :
                        page == Page::History ? "SEL Open    ESC Back" : "SEL Change/Open    ESC Back";
-    label(g, layout.quickSettings, hint, p.muted);
+    label(g, layout.quickSettings, hint, currentTheme() == Theme::Aurora ? p.secondary : p.muted);
 }
 
 void DashboardView::drawInbox(const Palette &p) {

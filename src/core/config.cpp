@@ -1,15 +1,28 @@
 #include "config.h"
 #include "mifare_keys_manager.h"
 #include "sd_functions.h"
+#include "modules/orca/orca_companion.h"
+#ifdef ORCA_COMPANION_AVAILABLE
+#include "modules/orca/ui/frost_theme.h"
+#include <globals.h>
+#endif
 #include <algorithm>
 
 JsonDocument BruceConfig::toJson() const {
     JsonDocument jsonDoc;
     JsonObject setting = jsonDoc.to<JsonObject>();
 
+#ifdef ORCA_COMPANION_AVAILABLE
+    frostUI::BruceColors colors{priColor, secColor, bgColor};
+    if (this == &bruceConfig) colors = frostUI::colorsForStorage(colors);
+    setting["priColor"] = String(colors.primary, HEX);
+    setting["secColor"] = String(colors.secondary, HEX);
+    setting["bgColor"] = String(colors.background, HEX);
+#else
     setting["priColor"] = String(priColor, HEX);
     setting["secColor"] = String(secColor, HEX);
     setting["bgColor"] = String(bgColor, HEX);
+#endif
     setting["themeFile"] = themePath;
     setting["themeOnSd"] = theme.fs;
 
@@ -501,6 +514,9 @@ void BruceConfig::validateConfig() {
 
 void BruceConfig::setUiColor(uint16_t primary, uint16_t *secondary, uint16_t *background) {
     BruceTheme::_setUiColor(primary, secondary, background);
+#ifdef ORCA_COMPANION_AVAILABLE
+    if (this == &bruceConfig) frostUI::rememberBruceColors({priColor, secColor, bgColor});
+#endif
     saveFile();
 }
 
