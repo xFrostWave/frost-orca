@@ -4,6 +4,7 @@
 #include "core/wifi/wg.h"           //for isConnectedWireguard to print wireguard lock
 #include "mykeyboard.h"
 #include "modules/orca/orca_companion.h"
+#include "modules/orca/ui/dashboard.h"
 #include "settings.h" //for timeStr
 #include "utils.h"
 #include <JPEGDecoder.h>
@@ -545,7 +546,7 @@ void padprintln(double n, int digits, int16_t padx) {
 **********************************************************************/
 int loopOptions(
     std::vector<Option> &options, uint8_t menuType, const char *subText, int index, bool interpreter,
-    bool letterShortcuts, uint16_t pageJumpSize, bool border, bool compact
+    bool letterShortcuts, uint16_t pageJumpSize, bool border, bool compact, frostUI::DashboardView *dashboard
 ) {
     if (options.empty()) return -1;
 
@@ -591,7 +592,7 @@ int loopOptions(
     int devModeCounter = 0;
     static unsigned long _clock_bat_timer = millis();
     if (options.size() > MAX_MENU_SIZE) { menuSize = MAX_MENU_SIZE; }
-    if (index > 0 && !compact) {
+    if (index > 0 && !compact && !dashboard) {
         if (border)
             tft.fillRoundRect(
                 tftWidth * 0.10,
@@ -627,7 +628,7 @@ int loopOptions(
         !interpreter && !compact && (menuType == MENU_TYPE_MAIN || menuType == MENU_TYPE_SUBMENU)
     );
 #endif
-    if (!compact) drawMainBorder();
+    if (!compact && !dashboard) drawMainBorder();
     while (1) {
         // Check for shutdown before drawing menu to avoid drawing a black bar on the screen
         if (exit) break;
@@ -645,12 +646,22 @@ int loopOptions(
                 bruceConfig.setDevMode(true);
                 displayInfo("Dev Mode Enabled", true);
             }
-            if (millis() - _clock_bat_timer > 30000) {
+            if (!dashboard && millis() - _clock_bat_timer > 30000) {
                 _clock_bat_timer = millis();
                 drawStatusBar(); // update clock and battery status each 30s
             }
         }
 
+#ifdef ORCA_COMPANION_AVAILABLE
+        if (dashboard) {
+            if (check(EscPress)) {
+                check(SelPress); // Ignore a simultaneous select from a cancelled power-off chord.
+                index = int(options.size()) - 1; // Jump to the pinned Quick Settings row.
+                redraw = true;
+            }
+            dashboard->paint(options, index, redraw);
+        }
+#endif
         if (redraw) {
             menuOptionType = menuType; // updates menutype to the remote controller
             menuOptionLabel = subText;
@@ -658,8 +669,8 @@ int loopOptions(
             for (auto &opt : options) opt.hovered = false;
             options[index].hovered = true;
 
-            bool renderedByLambda = false;
-            if (options[index].hover)
+            bool renderedByLambda = dashboard != nullptr;
+            if (!dashboard && options[index].hover)
                 renderedByLambda = options[index].hover(options[index].hoverPointer, true);
 
             if (!renderedByLambda) {
@@ -860,9 +871,10 @@ int loopOptions(
                         );
                     vTaskDelay(10 / portTICK_RATE_MS);
                 }
-                tft.drawArc(
-                    tftWidth / 2, tftHeight / 2, 25, 15, 0, 360, bruceConfig.bgColor, bruceConfig.bgColor
-                );
+                if (!dashboard)
+                    tft.drawArc(
+                        tftWidth / 2, tftHeight / 2, 25, 15, 0, 360, bruceConfig.bgColor, bruceConfig.bgColor
+                    );
                 LongPress = false;
 #endif
                 if (millis() - _tmp > 700) { // longpress detected to exit
@@ -895,6 +907,7 @@ int loopOptions(
         // Allow a short grace period for the user to release the button first.
         static const unsigned long MENU_SELECT_IGNORE_MS = 600; // ms to ignore SEL after menu opens
 
+        if (dashboard && millis() - menuOpenTs <= MENU_SELECT_IGNORE_MS) check(SelPress);
         if (forceMenuOption >= 0 || (millis() - menuOpenTs > MENU_SELECT_IGNORE_MS && check(SelPress))) {
             uint16_t chosen = index;
             if (forceMenuOption >= 0) {
@@ -903,6 +916,15 @@ int loopOptions(
                 Serial.print("Forcely ");
             }
             if (chosen >= options.size() || !options[chosen].enabled) continue;
+#ifdef ORCA_COMPANION_AVAILABLE
+            if (dashboard && chosen == options.size() - 1) {
+                index = chosen;
+                dashboard->changeTheme();
+                redraw = true;
+                continue;
+            }
+            if (dashboard) dashboard->close(); // Release PSRAM before nested menus or games.
+#endif
             Serial.println("Selected: " + String(options[chosen].label));
 #ifdef ORCA_COMPANION_AVAILABLE
             idle.leave(); // A nested menu must acquire display ownership independently.

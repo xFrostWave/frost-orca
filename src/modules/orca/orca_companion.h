@@ -5,6 +5,7 @@
 #if defined(ORCA_CORE_AVAILABLE) && defined(BUTTONS_IDF_COMPONENT)
 #define ORCA_COMPANION_AVAILABLE
 
+class tft_sprite;
 namespace orcaCompanion {
 
 struct StateV1 {
@@ -76,6 +77,7 @@ CostumeArt costumeArt(uint8_t skin);
 enum class Feedback : uint8_t { None, Equipped, AlreadyActive, Locked, SaveFailed };
 void showSelector();
 void beginSelector();
+void drawDashboardMascot(tft_sprite &g, int x, int y, int w, int h, uint32_t ms, uint8_t skin);
 const char *moodName(Mood mood);
 
 void beginScene(uint8_t skin = Albino);

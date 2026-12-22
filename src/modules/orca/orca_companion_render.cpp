@@ -425,6 +425,41 @@ void drawFrame(uint32_t elapsed, Mood mood, uint32_t swimTime, const Animation &
     present(ORCA_GRID_W, ORCA_GRID_H, 1, 26);
 }
 
+// Dashboard and saver run on the same foreground task. Borrow the current
+// indexed grid only, leaving the differential history and scene state intact.
+void drawDashboardMascot(tft_sprite &g, int x, int y, int w, int h, uint32_t ms, uint8_t skin) {
+    constexpr int cols = 46, rows = 40;
+    static_assert(ink[1] == 0xFFFF, "Keep the Albino mask white");
+    const Scene saved = scene;
+    scene.skin = skin;
+    scene.right = true;
+    scene.motion = Motion::Swim;
+    scene.x = 5 + swell[ms / 190 % 16];
+    scene.y = 9 + swell[ms / 120 % 16] / 2;
+    memset(curGrid, 0, sizeof(curGrid));
+    particles(ms, cols, rows);
+    whale(ms, 0);
+    scene = saved;
+
+    // Integer cell boundaries give crisp nearest-neighbour scaling even at
+    // non-integral magnification. Merge adjacent cells of the same ink.
+    const int width = min(w, h * cols / rows);
+    const int height = width * rows / cols;
+    x += (w - width) / 2;
+    y += (h - height) / 2;
+    for (int row = 0; row < rows; ++row) {
+        const int top = row * height / rows;
+        for (int col = 0; col < cols;) {
+            const int start = col;
+            const uint8_t c = curGrid[row][col++];
+            while (col < cols && curGrid[row][col] == c) ++col;
+            if (!c) continue;
+            const int left = start * width / cols;
+            g.fillRect(x + left, y + top, col * width / cols - left, (row + 1) * height / rows - top, ink[c]);
+        }
+    }
+}
+
 static void drawPreview(uint32_t ms, uint8_t skin, const Animation &reaction) {
     scene.skin = skin;
     scene.motion = Motion::Swim;

@@ -1,5 +1,6 @@
 #include "main_menu.h"
 #include "display.h"
+#include "modules/orca/ui/dashboard.h"
 #include "utils.h"
 #include <globals.h>
 
@@ -91,8 +92,19 @@ void MainMenu::begin(void) {
         }
     }
 
-    // The grid needs a fresh full repaint every time we come back to the main menu,
-    // since loopOptions clears the screen before the first render.
+#ifdef ORCA_COMPANION_AVAILABLE
+    // Keep the filtered Bruce options and their original operation callbacks.
+    // If PSRAM is unavailable, continue into the configured Bruce renderer.
+    frostUI::DashboardView dashboard;
+    if (dashboard.open()) {
+        mainMenuGridColumns = 0;
+        options.emplace_back("Quick Settings", [] { frostUI::cycleTheme(); });
+        _currentIndex = loopOptions(options, MENU_TYPE_MAIN, "Main Menu", _currentIndex,
+                                    false, false, 0, true, false, &dashboard);
+        return;
+    }
+#endif
+    // The stock grid needs a fresh full repaint on every return.
     if (gridStyle) {
         buildGridLayout(options.size());
         _gridScroll = 0;

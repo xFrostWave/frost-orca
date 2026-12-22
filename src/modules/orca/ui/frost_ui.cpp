@@ -27,13 +27,14 @@ constexpr bool fits(int w, int h) {
 }
 static_assert(fits(96, 64) && fits(160, 80) && fits(170, 320) && fits(224, 120) &&
               fits(240, 135) && fits(320, 170) && fits(480, 320), "Invalid dashboard zones");
+} // namespace
 
 // The sprite wrapper exposes the const char* font-1 path. Bound text before drawing
 // to keep long labels inside their cell without changing the sprite viewport.
-void label(tft_sprite &g, Rect r, const char *s, uint16_t color) {
-    if (!s || r.h < 8 || r.w < 6) return;
+void label(tft_sprite &g, Rect r, const char *s, uint16_t color, int scale) {
+    if (!s || scale < 1 || r.h < 8 * scale || r.w < 6 * scale) return;
     char text[48];
-    const int limit = clampSize(r.w / 6, 1, sizeof(text) - 1);
+    const int limit = clampSize(r.w / (6 * scale), 1, sizeof(text) - 1);
     int n = 0;
     while (n < limit && s[n]) {
         text[n] = s[n] >= 32 && s[n] <= 126 ? s[n] : '?';
@@ -41,11 +42,10 @@ void label(tft_sprite &g, Rect r, const char *s, uint16_t color) {
     }
     text[n] = 0;
     g.setTextDatum(TL_DATUM);
-    g.setTextSize(1);
+    g.setTextSize(scale);
     g.setTextColor(color);
-    g.drawString(text, r.x, r.y + (r.h - 8) / 2, 1);
+    g.drawString(text, r.x, r.y + (r.h - 8 * scale) / 2, 1);
 }
-} // namespace
 
 Dashboard screenLayout() { return layoutFor(tftWidth, tftHeight); }
 
@@ -68,7 +68,7 @@ void drawStatusBar(tft_sprite &g, const Dashboard &d, const Status &s, const Pal
     if (!d.status.visible()) return;
     g.fillRect(d.status.x, d.status.y, d.status.w, d.status.h, p.surface);
     g.fillRect(d.status.x, d.status.bottom() - 1, d.status.w, 1, p.border);
-    label(g, d.brand, s.title, p.text);
+    label(g, d.brand, s.title, p.text, d.brand.w >= 156 && d.brand.h >= 18 ? 2 : 1);
     label(g, d.clock, s.time ? s.time : "--:--", p.secondary);
     if (d.links.visible()) {
         // Letter and underline remain legible without color in Albino.
@@ -83,7 +83,8 @@ void drawStatusBar(tft_sprite &g, const Dashboard &d, const Status &s, const Pal
     if (s.batteryPercent >= 0)
         snprintf(value, sizeof(value), "%u%%", unsigned(clampSize(s.batteryPercent, 0, 100)));
     const int pct = s.batteryPercent;
-    label(g, d.battery, value, pct < 0 ? p.muted : pct <= 10 ? p.error : pct <= 20 ? p.warn : p.text);
+    if (s.usb) label(g, d.battery, "USB", p.accent);
+    else label(g, d.battery, value, pct < 0 ? p.muted : pct <= 10 ? p.error : pct <= 20 ? p.warn : p.text);
 }
 
 void drawMeter(tft_sprite &g, Rect box, int percent, const Palette &p, bool secondary) {
@@ -93,12 +94,26 @@ void drawMeter(tft_sprite &g, Rect box, int percent, const Palette &p, bool seco
     if (fill < box.w) g.fillRect(box.x + fill, box.y, box.w - fill, box.h, p.background);
 }
 
-void drawRow(tft_sprite &g, Rect box, const char *name, bool selected, const Palette &p) {
+void drawRow(tft_sprite &g, Rect box, const char *name, bool selected, const Palette &p,
+             const uint8_t *icon, int indent) {
     if (!box.visible()) return;
     g.fillRect(box.x, box.y, box.w, box.h, p.surface);
     if (selected && box.w >= 8 && box.h >= 8)
         g.fillRoundRect(box.x, box.y, box.w, box.h - 1, 3, p.accent);
-    label(g, {box.x + 5, box.y, box.w - 10, box.h}, name, selected ? p.background : p.text);
+    const uint16_t fg = selected ? p.background : p.text;
+    if (icon) {
+        const int scale = box.h >= 19 ? 2 : 1;
+        const int y = box.y + (box.h - 8 * scale) / 2;
+        for (int row = 0; row < 8; ++row)
+            for (int bit = 0; bit < 8; ++bit)
+                if (icon[row] & (0x80 >> bit))
+                    g.fillRect(box.x + 5 + bit * scale, y + row * scale, scale, scale,
+                               selected ? fg : p.accent);
+        indent += 8 * scale + 6;
+    }
+    const Rect text{box.x + 5 + indent, box.y, box.w - 10 - indent, box.h};
+    const bool large = icon && text.h >= 18 && int(strlen(name)) * 12 <= text.w;
+    label(g, text, name, fg, large ? 2 : 1);
 }
 
 bool findAsset(Theme theme, const char *leaf, char *path, size_t capacity) {
