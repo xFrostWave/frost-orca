@@ -2,11 +2,11 @@
 
 <p align="center"><img src="media/orca/frost-orca-banner.png" alt="FROST // ORCA Mascot" width="100%" /></p>
 
-# FROST // ORCA v1.9.0
+# FROST // ORCA v2.0.0
 
 ### Custom ESP32-S3 Firmware & Wi-Fi CSI Motion Sonar for LILYGO T-Display-S3
 
-[![Release v1.9.0](https://img.shields.io/github/v/tag/xFrostWave/frost-orca?style=for-the-badge&color=00BFFF&label=RELEASE)](https://github.com/xFrostWave/frost-orca/releases)
+[![Latest release](https://img.shields.io/github/v/tag/xFrostWave/frost-orca?style=for-the-badge&color=00BFFF&label=RELEASE)](https://github.com/xFrostWave/frost-orca/releases)
 [![Board](https://img.shields.io/badge/BOARD-LILYGO%20T--Display--S3-00BFFF?style=for-the-badge&logo=espressif&logoColor=white)](https://lilygo.cc/)
 [![Framework](https://img.shields.io/badge/PLATFORMIO-ESP32--S3-00599C?style=for-the-badge&logo=platformio&logoColor=white)](https://platformio.org/)
 [![License](https://img.shields.io/badge/LICENSE-AGPL--3.0-blue?style=for-the-badge)](LICENSE)
@@ -39,7 +39,10 @@
 
 **FROST // ORCA** is a personalized ESP32-S3 firmware fork of [Bruce](https://github.com/pr3y/Bruce), purpose-built for the **LILYGO T-Display-S3** (`320x170` TFT, 16MB Flash, 8MB OPI PSRAM). It combines the full Bruce security toolkit with a custom **Frost // Orca** visual identity and a real-time **Wi-Fi CSI passive motion radar (`Orca Sonar`)**.
 
-### What's Inside (`v1.9.0`)
+### What's Inside (`v2.0.0`)
+- **Frost UI Rework** — The Obsidian Dashboard pairs 17 custom icons with an Orca that reacts to the highlighted module. Six themes carry through to Bruce submenus.
+  - **Quick Settings** — Pin up to six favorites, reopen the five most recent modules and review alerts in the Notification Center.
+  - **Boot 2.0** — Start with your saved theme and brightness. Waking the screensaver with either button restores the saved brightness.
 - **Orca Pet** (`ORCA -> Companion`) — **BOOP** lifts mood, **BYTE** restores energy and earns XP, and **SONAR** plays a round for XP. Choose **SKINS** to change costumes.
   - **Care and progress** — CRC-protected NVS records preserve mood, energy, interaction count and XP. Companion saves changes on exit or at 45-second intervals.
   - **Living screensaver** — Bubble Blowing, Stretch/Yawn and Mini Flip use the existing pixel grid. Either button wakes the Orca mid-animation.
@@ -110,7 +113,10 @@ pio run -e lilygo-t-display-s3 -t upload
 
 **FROST // ORCA**, [Bruce](https://github.com/pr3y/Bruce) tabanlı olarak **LILYGO T-Display-S3** (`320x170` ekran, 16MB Flash, 8MB OPI PSRAM) için geliştirilmiş özel bir ESP32-S3 firmware projesidir. Bruce'un tüm standart araçlarına ek olarak özel **Frost // Orca** arayüz kimliği ve ek sensör gerektirmeyen **Wi-Fi CSI hareket algılama sonarı (`Orca Sonar`)** içerir.
 
-### Öne Çıkan Özellikler (`v1.9.0`)
+### Öne Çıkan Özellikler (`v2.0.0`)
+- **Yenilenen Frost arayüzü** — Obsidian ana panelinde 17 özel simge yer alır. Orca, menüde üzerine geldiğin modüle göre hareket eder. Altı tema Bruce alt menülerinde de geçerlidir.
+  - **Hızlı Ayarlar** — En fazla altı modülü favorilerine sabitle, son kullandığın beş modüle dön ve Bildirim Merkezi’nden uyarıları incele.
+  - **Boot 2.0** — Cihaz kayıtlı tema ve parlaklık ayarlarıyla açılır. Ekran koruyucudan hangi tuşla çıkarsan çık ekran kayıtlı parlaklığa döner.
 - **Orca Pet** (`ORCA -> Companion`) — **BOOP** ile Orca’nın keyfini artır, **BYTE** ile enerji ve XP kazan, **SONAR** ile oynayıp XP topla. Kostüm değiştirmek için **SKINS** seçeneğini aç.
   - **Bakım ve ilerleme** — Keyif, enerji, etkileşim sayısı ve XP, CRC korumalı NVS kayıtlarında saklanır. Companion yalnızca değişiklik varsa çıkışta veya 45 saniye arayla kayıt yapar.
   - **Canlı ekran koruyucu** — Baloncuk çıkarma, gerinip esneme ve mini takla animasyonları mevcut piksel ızgarasında çizilir. Animasyon sırasında iki tuştan biriyle Orca’yı uyandırabilirsin.
@@ -210,6 +216,8 @@ pio run -e lilygo-t-display-s3 -t upload
 - [x] **`v1.7.0`** — **Orca Arcade Expansion** with six games, Orca Stats, 32 achievements and shared costume support.
 - [x] **`v1.8.0`** — **Orca Spectrum** with four RX-only CC1101 modes and hardware diagnostics.
 - [x] **`v1.9.0`** — **Orca Pet** with interactive care, persistent stats and three procedural sleep animations.
+- [x] **`v2.0.0`** — **Frost UI Rework** with the Obsidian Dashboard, six synchronized themes, dynamic mascots, Quick Settings, Boot 2.0 and Notification Center.
+- [ ] **`v2.1`** — Migrate UI assets to LittleFS.
 
 ---
 
