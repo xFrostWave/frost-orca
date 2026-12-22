@@ -1,7 +1,10 @@
 #include "dashboard.h"
 #ifdef ORCA_COMPANION_AVAILABLE
 #include "../orca_pet.h"
+#include "core/display.h"
 #include "core/main_menu.h"
+#include "core/settings.h"
+#include "hal/bright/bright.h"
 #include <NimBLEDevice.h>
 #include <WiFi.h>
 #include <esp_heap_caps.h>
@@ -67,16 +70,21 @@ MascotMode modeFor(const Option &entry, bool pinned) {
 }
 } // namespace
 
-bool DashboardView::open() {
-    layout = screenLayout();
-    // Bruce's remote navigator needs direct, logged TFT drawing calls.
-    if (!layout.rows || tft.getLogging() || isWebUIActive || isScreenOff || isSleeping) return false;
-    canvas.reset(new (std::nothrow) tft_sprite(&tft));
-    if (!canvas) return false;
+void DashboardView::ReleaseSprite::operator()(tft_sprite *sprite) const {
+    sprite->~tft_sprite(); // TFT_eSprite destructor calls deleteSprite().
+    heap_caps_free(sprite);
+}
+
+bool DashboardView::createCanvas() {
+    // The wrapper itself would otherwise use the internal small-object heap.
+    constexpr uint32_t caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+    void *storage = heap_caps_malloc(sizeof(tft_sprite), caps);
+    if (!storage) return false;
+    canvas.reset(new (storage) tft_sprite(&tft));
     canvas->nativeSprite()->setAttribute(PSRAM_ENABLE, true);
     for (int depth : {16, 8}) {
         const size_t bytes = (size_t(tftWidth) * tftHeight + 1) * (depth / 8);
-        if (heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) < bytes) continue;
+        if (heap_caps_get_largest_free_block(caps) < bytes) continue;
         canvas->setColorDepth(depth);
         void *pixels = canvas->createSprite(tftWidth, tftHeight);
         if (!pixels) continue;
@@ -84,22 +92,49 @@ bool DashboardView::open() {
             canvas->deleteSprite();
             continue;
         }
-        loadTheme();
-        // Only foreground modules change these records. Every return creates
-        // a fresh dashboard, so no NVS reads are necessary during animation.
-        const orcaCompanion::PetSession pet;
-        skin = pet.stats.activeSkin;
-        level = pet.stats.level;
-        mood = pet.care.mood;
-        energy = pet.care.energy;
         return true;
     }
     close();
     return false;
 }
 
-void DashboardView::changeTheme() {
-    saveError = !cycleTheme();
+void DashboardView::syncBacklight(bool force) {
+    if (isSleeping || isScreenOff || dimmer) return;
+    const int target = bruceConfig.bright;
+    // LEDC uses 256 for continuous high with an 8-bit timer.
+    const auto matches = [target]() {
+        const uint32_t duty = ledcRead(TFT_BL);
+        return duty == hal_bright_curve(target) || (target == 100 && duty == 256);
+    };
+    if (force || currentScreenBrightness != target || !matches()) setBrightness(target, false);
+    brightness = matches() ? currentScreenBrightness : -1;
+}
+
+bool DashboardView::open() {
+    layout = screenLayout();
+    if (!layout.rows || tft.getLogging() || isWebUIActive || isSleeping) return false;
+    previousMillis = millis();
+    if (dimmer || isScreenOff) wakeUpScreen();
+    syncBacklight(true);
+    if (!createCanvas()) return false;
+    loadTheme();
+    const orcaCompanion::PetSession pet;
+    skin = pet.stats.activeSkin;
+    level = pet.stats.level;
+    mood = pet.care.mood;
+    energy = pet.care.energy;
+    return true;
+}
+
+uint8_t DashboardView::moduleId(const Option &item) {
+    // Stable v1 IDs use the original, unfiltered Phase 2 icon catalog (append only).
+    constexpr unsigned count = sizeof(icons) / sizeof(icons[0]);
+    static_assert(count < 32, "Expand the enabled module mask");
+    if (item.enabled && item.hoverPointer) {
+        for (unsigned i = 0; i < count; ++i)
+            if (!strcmp(item.label.c_str(), icons[i].name)) return i + 1;
+    }
+    return 0;
 }
 
 void DashboardView::sampleStatus() {
@@ -151,7 +186,7 @@ void DashboardView::drawMenu(const std::vector<Option> &entries, uint32_t now, c
     drawPanel(g, layout.menu, p);
     if (heading.visible()) {
         label(g, heading, "MODULES", p.accent);
-        char position[12] = "THEME";
+        char position[12] = "QUICK";
         if (selected != count) snprintf(position, sizeof(position), "%02u/%02u",
                                         unsigned(selected + 1) % 100, unsigned(count) % 100);
         label(g, {heading.right() - 30, heading.y, 30, heading.h}, position, p.muted);
@@ -172,11 +207,15 @@ void DashboardView::drawMenu(const std::vector<Option> &entries, uint32_t now, c
         if (box.bottom() <= list.y || box.y >= list.bottom()) continue;
         const char *name = entries[item].label.c_str();
         const bool active = item == selected;
-        drawRow(g, box, name, active, p, iconFor(name), active ? 4 * (140 - remaining) / 140 : 0);
+        const bool pinned = favorites.find(moduleId(entries[item])) >= 0;
+        Rect row = box;
+        if (pinned) row.w -= 12;
+        drawRow(g, row, name, active, p, iconFor(name), active ? 4 * (140 - remaining) / 140 : 0);
+        if (pinned) drawStar(box, false, p);
     }
     g.nativeSprite()->resetViewport();
     char quick[32];
-    snprintf(quick, sizeof(quick), "QUICK SETTINGS / %s", saveError ? "SAVE FAILED" : p.name);
+    snprintf(quick, sizeof(quick), "QUICK SETTINGS / %s", p.name);
     drawRow(g, layout.quickSettings, quick, selected == count, p);
 }
 
@@ -189,6 +228,7 @@ void DashboardView::paint(const std::vector<Option> &entries, int index, bool re
     const uint32_t previousFrame = lastFrame;
     lastFrame = now;
     if (changed) {
+        previousMillis = now;
         const int prior = first;
         if (index < int(entries.size()) - 1) {
             if (index < first) first = index;
@@ -201,7 +241,6 @@ void DashboardView::paint(const std::vector<Option> &entries, int index, bool re
             mascotSince = now;
         }
         selected = index;
-        saveError = false;
     }
 
     auto &g = *canvas;
@@ -210,12 +249,16 @@ void DashboardView::paint(const std::vector<Option> &entries, int index, bool re
     const bool refresh = initial || now - sampled >= 2000;
     const bool moving = previousFrame - movedAt < 140;
     if (refresh) {
+        // Compare PWM periodically without extending the inactivity deadline.
+        syncBacklight();
         sampleStatus();
         sampled = now;
     }
     if (full) g.fillScreen(p.background);
     if (full || refresh) drawStatusBar(g, layout, status, p);
-    if (full || moving) drawMenu(entries, now, p);
+    if (page != Page::Main) {
+        if (full || refresh) drawSettings(entries, p);
+    } else if (full || moving) drawMenu(entries, now, p);
     const Rect r = layout.mascot;
     if (r.visible()) {
         if (full) drawCompanion(p);

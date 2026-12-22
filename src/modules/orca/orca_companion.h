@@ -58,7 +58,7 @@ public:
     explicit MenuSession(bool eligible);
     ~MenuSession() { leave(); }
     void leave();
-    bool showIfRequested();
+    bool showIfRequested(bool manual = false);
 };
 
 enum class Mood : uint8_t { Neutral, Powered, Energetic, Calm, Tired, Sleepy };

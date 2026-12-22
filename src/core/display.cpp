@@ -652,11 +652,13 @@ int loopOptions(
             }
         }
 
+        bool openQuick = false;
 #ifdef ORCA_COMPANION_AVAILABLE
         if (dashboard) {
             if (check(EscPress)) {
                 check(SelPress); // Ignore a simultaneous select from a cancelled power-off chord.
                 index = int(options.size()) - 1; // Jump to the pinned Quick Settings row.
+                openQuick = true;
                 redraw = true;
             }
             dashboard->paint(options, index, redraw);
@@ -908,8 +910,8 @@ int loopOptions(
         static const unsigned long MENU_SELECT_IGNORE_MS = 600; // ms to ignore SEL after menu opens
 
         if (dashboard && millis() - menuOpenTs <= MENU_SELECT_IGNORE_MS) check(SelPress);
-        if (forceMenuOption >= 0 || (millis() - menuOpenTs > MENU_SELECT_IGNORE_MS && check(SelPress))) {
-            uint16_t chosen = index;
+        if (openQuick || forceMenuOption >= 0 || (millis() - menuOpenTs > MENU_SELECT_IGNORE_MS && check(SelPress))) {
+            uint16_t chosen = openQuick ? options.size() - 1 : index;
             if (forceMenuOption >= 0) {
                 chosen = forceMenuOption;
                 forceMenuOption = -1; // reset SerialCommand navigation option
@@ -919,11 +921,15 @@ int loopOptions(
 #ifdef ORCA_COMPANION_AVAILABLE
             if (dashboard && chosen == options.size() - 1) {
                 index = chosen;
-                dashboard->changeTheme();
+                const int launch = dashboard->quickSettings(options, idle);
+                if (!dashboard->ready()) break; // Re-enter begin() with the native fallback available.
                 redraw = true;
-                continue;
+                if (launch < 0) continue;
+                chosen = index = launch;
             }
-            if (dashboard) dashboard->close(); // Release PSRAM before nested menus or games.
+            if (dashboard) {
+                dashboard->beforeLaunch(options[chosen]);
+            }
 #endif
             Serial.println("Selected: " + String(options[chosen].label));
 #ifdef ORCA_COMPANION_AVAILABLE

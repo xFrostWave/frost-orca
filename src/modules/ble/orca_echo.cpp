@@ -152,8 +152,16 @@ void decodePayload(Report &r, const uint8_t *data, size_t size, size_t advLength
 }
 
 struct Receiver : NimBLEScanCallbacks {
-    QueueHandle_t queue = xQueueCreate(48, sizeof(Report));
-    ~Receiver() { if (queue) vQueueDelete(queue); }
+    QueueHandle_t queue = nullptr;
+    void open() {
+        if (queue) xQueueReset(queue);
+        else queue = xQueueCreate(48, sizeof(Report));
+    }
+    void close() {
+        if (queue) vQueueDelete(queue);
+        queue = nullptr;
+    }
+    ~Receiver() { close(); }
 
     void onResult(const NimBLEAdvertisedDevice *device) override {
         Report r{};
@@ -613,38 +621,75 @@ void runEcho(tft_sprite &g, Radar &radar, Receiver &rx, NimBLEScan &scan) {
 
 void orcaEcho() {
     // Never take over another BLE session or disconnect the user's Wi-Fi.
+#ifdef ORCA_RADIO_GUARD
+    if (const char *error = radioBleScanError()) {
+        displayError(error, true);
+        return;
+    }
+    if (bleSessionBusy()) {
+#else
     if (BLEConnected || NimBLEDevice::isInitialized()) {
+#endif
         displayError("BLE busy - disconnect first", true);
         return;
     }
     std::unique_ptr<Radar> radar(new (std::nothrow) Radar{});
+#ifdef ORCA_RADIO_GUARD
+    // A late host callback must never reference a destroyed stack object.
+    static Receiver rx;
+#else
     Receiver rx;
+#endif
+    rx.open();
     tft_sprite g(&tft);
     g.setColorDepth(16);
-    if (!radar || !rx.queue || !g.createSprite(320, 170) || radioLargestDmaBlock() < RADIO_BLE_MIN_DMA_BLOCK) {
+    if (!radar || !rx.queue || !g.createSprite(320, 170)) {
+        rx.close();
         displayError("Echo: low memory", true);
         return;
     }
     g.setTextDatum(TL_DATUM);
     bool started = false;
-    if (NimBLEDevice::init("")) {
+    const char *error = nullptr;
+#ifdef ORCA_RADIO_GUARD
+    error = radioStartIdleBle();
+    if (!error) {
+#else
+    if (radioBleDmaReady() && NimBLEDevice::init("")) {
+#endif
         auto *scan = NimBLEDevice::getScan();
         if (scan) {
+            scan->clearResults();
             scan->setScanCallbacks(&rx, true);
             scan->setMaxResults(0);
             scan->setActiveScan(true);
             scan->setInterval(100);
             scan->setWindow(80);
-            started = scan->start(0);
+#ifdef ORCA_RADIO_GUARD
+            error = radioBleScanError(true);
+#endif
+            started = !error && scan->start(0);
             if (started) runEcho(g, *radar, rx, *scan);
+        }
+#ifdef ORCA_RADIO_GUARD
+        if (!bleEndSession(scan)) {
+            // Keep the queue valid until the host acknowledges the stop.
+            g.deleteSprite();
+            displayError("BLE stop failed", true);
+            return;
+        }
+#else
+        if (scan) {
             scan->stop();
             scan->setScanCallbacks(nullptr);
             scan->clearResults();
             scan->setMaxResults(0xff);
         }
         NimBLEDevice::deinit(false);
+#endif
     }
+    rx.close();
     g.deleteSprite();
-    if (!started) displayError("Echo: scan failed", true);
+    if (!started) displayError(error ? error : "Echo: scan failed", true);
 }
 #endif

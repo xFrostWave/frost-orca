@@ -49,6 +49,13 @@ MainMenu::~MainMenu() {}
 void MainMenu::begin(void) {
     returnToMenu = false;
     options = {};
+#ifdef ORCA_COMPANION_AVAILABLE
+    // Clear retains capacity, including oversized vectors from scan results.
+    // Keep one normal menu's worth, avoiding repeated growth on each return.
+    const size_t rows = _menuItems.size() + 1;
+    if (options.capacity() > rows * 2) std::vector<Option>().swap(options);
+    options.reserve(rows);
+#endif
 
     bool gridStyle = bruceConfig.mainMenuStyle == MAIN_MENU_GRID;
 
@@ -76,7 +83,7 @@ void MainMenu::begin(void) {
         };
     }
 
-    std::vector<String> l = bruceConfig.disabledMenus;
+    const auto &l = bruceConfig.disabledMenus;
     for (int i = 0; i < _totalItems; i++) {
         String itemName = _menuItems[i]->getName();
         if (find(l.begin(), l.end(), itemName) == l.end()) { // If menu item is not disabled
@@ -98,7 +105,8 @@ void MainMenu::begin(void) {
     frostUI::DashboardView dashboard;
     if (dashboard.open()) {
         mainMenuGridColumns = 0;
-        options.emplace_back("Quick Settings", [] { frostUI::cycleTheme(); });
+        options.emplace_back("Quick Settings", [] {});
+        dashboard.prepare(options);
         _currentIndex = loopOptions(options, MENU_TYPE_MAIN, "Main Menu", _currentIndex,
                                     false, false, 0, true, false, &dashboard);
         return;

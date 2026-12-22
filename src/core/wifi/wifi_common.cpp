@@ -170,6 +170,21 @@ void wifiDisconnect() {
     wifiTransitioning = false;
 }
 
+// Check before station setup and again at each scan (including refresh).
+// Only undo a station start owned by this call, never erase credentials.
+static bool admitStationScan(bool foreground, bool startedHere = false) {
+#ifdef ORCA_RADIO_GUARD
+    const char *error = radioWifiScanError();
+    if (!error) return true;
+    if (startedHere && WiFi.getMode() == WIFI_MODE_STA && !WiFi.isConnected()) WiFi.mode(WIFI_OFF);
+#else
+    if (radioHasMemForWifi()) return true;
+    const char *error = "Low RAM: free BLE/SD first";
+#endif
+    if (foreground) displayError(error, true);
+    return false;
+}
+
 bool wifiConnectMenu(wifi_mode_t mode) {
     if (WiFi.isConnected()) return false; // safeguard
 
@@ -193,11 +208,9 @@ bool wifiConnectMenu(wifi_mode_t mode) {
 
         case WIFI_STA: { // station mode
             int nets;
-            if (!radioHasMemForWifi()) {
-                displayError("Low RAM: free BLE/SD first", true);
-                return false;
-            }
-            WiFi.mode(WIFI_MODE_STA);
+            if (!admitStationScan(true)) return false;
+            const bool startedHere = WiFi.getMode() == WIFI_MODE_NULL;
+            if (!WiFi.mode(WIFI_MODE_STA)) return false;
 
             // wifiMACMenu();
             applyConfiguredMAC();
@@ -205,6 +218,9 @@ bool wifiConnectMenu(wifi_mode_t mode) {
             bool refresh_scan = false;
             do {
                 displayTextLine("Scanning..");
+#ifdef ORCA_RADIO_GUARD
+                if (!admitStationScan(true, startedHere)) return false;
+#endif
                 nets = WiFi.scanNetworks();
 
                 String selSsid = "";
@@ -307,15 +323,20 @@ void wifiConnectTask(void *pvParameters) {
         return;
     }
 
-    // No-PSRAM guard: don't bring Wi-Fi up if the contiguous DMA block is too
-    // small (e.g. BLE already active) — the scan would half-init the driver and
-    // crash on teardown. Silent bail: this is a background auto-connect task.
-    if (!radioHasMemForWifi()) {
+    if (!admitStationScan(false)) {
         vTaskDelete(NULL);
         return;
     }
 
+#ifdef ORCA_RADIO_GUARD
+    const bool startedHere = WiFi.getMode() == WIFI_MODE_NULL;
+    if (!WiFi.mode(WIFI_MODE_STA) || !admitStationScan(false, startedHere)) {
+        vTaskDelete(NULL);
+        return;
+    }
+#else
     WiFi.mode(WIFI_MODE_STA);
+#endif
     int nets = WiFi.scanNetworks();
     String ssid;
     String pwd;
@@ -369,18 +390,19 @@ bool wifiConnecttoKnownNet(void) {
         return false;
     }
 
-    // No-PSRAM guard: refuse before the scan brings Wi-Fi up in low memory.
-    if (!radioHasMemForWifi()) {
-        displayError("Low RAM: free BLE/SD first", true);
-        return false;
-    }
+    if (!admitStationScan(true)) return false;
 
     bool result = false;
     int nets;
     // WiFi.mode(WIFI_MODE_STA);
     displayTextLine("Scanning Networks..");
+#ifdef ORCA_RADIO_GUARD
+    const bool startedHere = WiFi.getMode() == WIFI_MODE_NULL;
+    if (!WiFi.mode(WIFI_MODE_STA) || !admitStationScan(true, startedHere)) return false;
+#else
     WiFi.disconnect(true, true);
     vTaskDelay(10 / portTICK_PERIOD_MS);
+#endif
     nets = WiFi.scanNetworks();
     for (int i = 0; i < nets; i++) {
         vTaskDelay(10 / portTICK_PERIOD_MS);
@@ -397,6 +419,9 @@ bool wifiConnecttoKnownNet(void) {
             break;
         }
     }
+#ifdef ORCA_RADIO_GUARD
+    WiFi.scanDelete();
+#endif
     if (WiFi.isConnected()) {
         wifiConnected = true;
         wifiIP = WiFi.localIP().toString();
