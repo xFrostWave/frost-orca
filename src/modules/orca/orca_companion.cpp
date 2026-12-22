@@ -441,7 +441,6 @@ bool MenuSession::showIfRequested(bool manual) {
     previousMillis = millis();
     inputUnlock();
     const uint32_t wakeStart = millis();
-    if (!isSleeping && !isScreenOff) setBrightness(bruceConfig.bright, false);
     if (buttonWake) {
         // Let the input task drain the same gesture while the Orca dives.
         // Use elapsed time so a slow display skips frames instead of delaying wake.
@@ -455,6 +454,13 @@ bool MenuSession::showIfRequested(bool manual) {
             }
             vTaskDelay(pdMS_TO_TICKS(10));
         }
+    }
+    if (!isSleeping && !isScreenOff) {
+        // Give the backlight a fresh low-to-PWM transition even at 100% duty.
+        // The normal brightness curve has a nonzero minimum, even at 0%.
+        ledcWrite(TFT_BL, 0);
+        delay(3);
+        setBrightness(bruceConfig.bright, false);
     }
     owner.store(Owner::Menu);
     return true;
