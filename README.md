@@ -21,21 +21,12 @@
 
 ## Showcase / Ekran Görüntüleri
 
-**Dashboard & Quick Settings · Ana Panel ve Hızlı Ayarlar**
-
-<p align="center">
-  <img src="media/orca/dashboard-themes.png" alt="Orca Dashboard in Arctic, Aurora, Crimson, Toxic, Albino and Ember" width="49%" />
-  <img src="media/orca/quick-settings.png" alt="Quick Settings, Favorites, Recent and System Info" width="49%" />
-</p>
-
-**Dynamic Orca Mascots · Modüle Göre Değişen Orca Animasyonları**
-
 <p align="center">
   <img src="media/orca/module-mascots.png" alt="Orca reacting to Wi-Fi, BLE, RF, RFID, IR, Files and other menu selections" width="100%" />
+  <br>
+  <em>Orca Dashboard in six themes · Altı temayla Orca ana ekranı</em><br>
+  <sub>v2.0.0 development preview · Geliştirme önizlemesi</sub>
 </p>
-
-*These v2.0.0 development previews predate the final Aurora colors and Notification Center.*<br>
-*Bu önizlemeler v2.0.0 geliştirilirken Aurora renkleri güncellenmeden ve Bildirim Merkezi eklenmeden önce hazırlandı.*
 
 ---
 
