@@ -12,6 +12,11 @@
 #include "esp_task_wdt.h"
 #include "esp_wifi.h"
 #include "orca_boot.h"
+#include "modules/orca/ui/dashboard.h"
+#ifdef ORCA_COMPANION_AVAILABLE
+#include "modules/orca/ui/orca_notify.h"
+#include <driver/gpio.h>
+#endif
 #include <functional>
 #include <string>
 #include <vector>
@@ -488,21 +493,32 @@ void setup() {
     BLEConnected = false;
     bruceConfig.bright = 100; // theres is no value yet
     bruceConfigPins.rotation = ROTATION;
+#ifdef ORCA_COMPANION_AVAILABLE
+    // TFT_eSPI and the board post-init hook both request full backlight.
+    // Latch the pad dark until the saved Bruce PWM duty is in hardware.
+    pinMode(TFT_BL, OUTPUT);
+    digitalWrite(TFT_BL, LOW);
+    gpio_hold_en(gpio_num_t(TFT_BL));
+#endif
     setup_gpio();
 
     tft.init();
     tft.setRotation(bruceConfigPins.rotation);
     tft.fillScreen(TFT_BLACK);
+#ifndef ORCA_COMPANION_AVAILABLE
     // bruceConfig is not read yet.. just to show something on screen due to long boot time
     tft.setTextColor(TFT_PURPLE, TFT_BLACK);
     tft.drawCentreString("Booting", tft.width() / 2, tft.height() / 2, 1);
+#endif
     RAM_LOG("first-display-elem"); // first element drawn on screen
 
     _pre_storage_gpio();
     begin_storage();
     RAM_LOG("after-storage"); // bruceConfig/bruceConfigPins loaded from FS
     begin_tft();
+#ifndef ORCA_COMPANION_AVAILABLE
     playOrcaBootAnimation(0x05FF, "FROST // ORCA");
+#endif
     init_clock();
     init_led();
     RAM_LOG("after-tft-clock-led");
@@ -533,6 +549,12 @@ void setup() {
     // end of post gpio begin
 
     inputLockInit();
+#ifdef ORCA_COMPANION_AVAILABLE
+    frostUI::loadTheme();
+    gpio_hold_dis(gpio_num_t(TFT_BL));
+    frostUI::DashboardView{}.boot();
+    frostUI::watchWifi();
+#endif
 #if defined(HAS_RESISTIVE_TOUCH)
     // Runs before the input task exists; asks for the calibration when nothing is stored in the NVS
     if (!loadTouchCalibration()) calibrateTouch();
@@ -597,7 +619,9 @@ void loop() {
         previousMillis = millis(); // ensure that will not dim screen when get back to menu
     }
 #endif
+#ifndef ORCA_COMPANION_AVAILABLE
     tft.fillScreen(bruceConfig.bgColor);
+#endif
 
 #if defined(ENABLE_RAM_LOGGING)
     static bool ramLoggedFirstMenu = false;

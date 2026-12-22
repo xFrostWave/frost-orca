@@ -1,5 +1,6 @@
 #include "main_menu.h"
 #include "display.h"
+#include "modules/orca/ui/dashboard.h"
 #include "utils.h"
 #include <globals.h>
 
@@ -48,6 +49,13 @@ MainMenu::~MainMenu() {}
 void MainMenu::begin(void) {
     returnToMenu = false;
     options = {};
+#ifdef ORCA_COMPANION_AVAILABLE
+    // Clear retains capacity, including oversized vectors from scan results.
+    // Keep one normal menu's worth, avoiding repeated growth on each return.
+    const size_t rows = _menuItems.size() + 1;
+    if (options.capacity() > rows * 2) std::vector<Option>().swap(options);
+    options.reserve(rows);
+#endif
 
     bool gridStyle = bruceConfig.mainMenuStyle == MAIN_MENU_GRID;
 
@@ -75,7 +83,7 @@ void MainMenu::begin(void) {
         };
     }
 
-    std::vector<String> l = bruceConfig.disabledMenus;
+    const auto &l = bruceConfig.disabledMenus;
     for (int i = 0; i < _totalItems; i++) {
         String itemName = _menuItems[i]->getName();
         if (find(l.begin(), l.end(), itemName) == l.end()) { // If menu item is not disabled
@@ -91,8 +99,20 @@ void MainMenu::begin(void) {
         }
     }
 
-    // The grid needs a fresh full repaint every time we come back to the main menu,
-    // since loopOptions clears the screen before the first render.
+#ifdef ORCA_COMPANION_AVAILABLE
+    // Keep the filtered Bruce options and their original operation callbacks.
+    // If PSRAM is unavailable, continue into the configured Bruce renderer.
+    frostUI::DashboardView dashboard;
+    if (dashboard.open()) {
+        mainMenuGridColumns = 0;
+        options.emplace_back("Quick Settings", [] {});
+        dashboard.prepare(options);
+        _currentIndex = loopOptions(options, MENU_TYPE_MAIN, "Main Menu", _currentIndex,
+                                    false, false, 0, true, false, &dashboard);
+        return;
+    }
+#endif
+    // The stock grid needs a fresh full repaint on every return.
     if (gridStyle) {
         buildGridLayout(options.size());
         _gridScroll = 0;

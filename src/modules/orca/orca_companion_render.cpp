@@ -10,6 +10,8 @@ uint8_t prevGrid[ORCA_GRID_H][ORCA_GRID_W];
 
 #ifdef ORCA_COMPANION_AVAILABLE
 #include "orca_companion_assets.h"
+#include "ui/frost_theme.h"
+#include "ui/mascot_effects.h"
 
 namespace orcaCompanion {
 namespace {
@@ -423,6 +425,50 @@ void drawFrame(uint32_t elapsed, Mood mood, uint32_t swimTime, const Animation &
         sleepPose(elapsed, animation);
     }
     present(ORCA_GRID_W, ORCA_GRID_H, 1, 26);
+}
+
+// Dashboard and saver run on the same foreground task. Borrow the current
+// indexed grid only, leaving the differential history and scene state intact.
+void drawDashboardMascot(tft_sprite &g, int x, int y, int w, int h, uint32_t ms, uint8_t skin,
+                         const frostUI::MascotPose &pose) {
+    constexpr int cols = frostUI::mascotCols, rows = frostUI::mascotRows;
+    static_assert(ink[1] == frostUI::Palette::orcaBody, "Keep the Albino mask white");
+    static_assert(sizeof(ink) / sizeof(*ink) == frostUI::Primary, "Effect indices overlap costume inks");
+    const Scene saved = scene;
+    scene.skin = skin;
+    scene.right = true;
+    scene.motion = Motion::Swim;
+    scene.x = pose.x;
+    scene.y = pose.y;
+    memset(curGrid, 0, sizeof(curGrid));
+    whale(ms, 0);
+    for (int i = 0; i < pose.turns; ++i) quarterTurn(scene.x - 2, scene.y - 8);
+    scene = saved;
+    frostUI::MascotEffects effects(curGrid);
+    effects.draw(pose);
+    const auto &p = frostUI::palette();
+    const bool mono = frostUI::currentTheme() == frostUI::Theme::Albino;
+    const uint16_t colors[] = {mono ? p.secondary : p.accent, mono ? p.muted : p.secondary,
+                               mono ? p.border : p.muted};
+
+    // Integer cell boundaries give crisp nearest-neighbour scaling even at
+    // non-integral magnification. Merge adjacent cells of the same ink.
+    const int width = min(w, h * cols / rows);
+    const int height = width * rows / cols;
+    x += (w - width) / 2;
+    y += (h - height) / 2;
+    for (int row = 0; row < rows; ++row) {
+        const int top = row * height / rows;
+        for (int col = 0; col < cols;) {
+            const int start = col;
+            const uint8_t c = curGrid[row][col++];
+            while (col < cols && curGrid[row][col] == c) ++col;
+            if (!c) continue;
+            const int left = start * width / cols;
+            const uint16_t color = c < frostUI::Primary ? ink[c] : colors[c - frostUI::Primary];
+            g.fillRect(x + left, y + top, col * width / cols - left, (row + 1) * height / rows - top, color);
+        }
+    }
 }
 
 static void drawPreview(uint32_t ms, uint8_t skin, const Animation &reaction) {

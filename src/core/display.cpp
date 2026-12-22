@@ -4,6 +4,7 @@
 #include "core/wifi/wg.h"           //for isConnectedWireguard to print wireguard lock
 #include "mykeyboard.h"
 #include "modules/orca/orca_companion.h"
+#include "modules/orca/ui/dashboard.h"
 #include "settings.h" //for timeStr
 #include "utils.h"
 #include <JPEGDecoder.h>
@@ -545,7 +546,7 @@ void padprintln(double n, int digits, int16_t padx) {
 **********************************************************************/
 int loopOptions(
     std::vector<Option> &options, uint8_t menuType, const char *subText, int index, bool interpreter,
-    bool letterShortcuts, uint16_t pageJumpSize, bool border, bool compact
+    bool letterShortcuts, uint16_t pageJumpSize, bool border, bool compact, frostUI::DashboardView *dashboard
 ) {
     if (options.empty()) return -1;
 
@@ -591,7 +592,7 @@ int loopOptions(
     int devModeCounter = 0;
     static unsigned long _clock_bat_timer = millis();
     if (options.size() > MAX_MENU_SIZE) { menuSize = MAX_MENU_SIZE; }
-    if (index > 0 && !compact) {
+    if (index > 0 && !compact && !dashboard) {
         if (border)
             tft.fillRoundRect(
                 tftWidth * 0.10,
@@ -627,7 +628,7 @@ int loopOptions(
         !interpreter && !compact && (menuType == MENU_TYPE_MAIN || menuType == MENU_TYPE_SUBMENU)
     );
 #endif
-    if (!compact) drawMainBorder();
+    if (!compact && !dashboard) drawMainBorder();
     while (1) {
         // Check for shutdown before drawing menu to avoid drawing a black bar on the screen
         if (exit) break;
@@ -645,12 +646,24 @@ int loopOptions(
                 bruceConfig.setDevMode(true);
                 displayInfo("Dev Mode Enabled", true);
             }
-            if (millis() - _clock_bat_timer > 30000) {
+            if (!dashboard && millis() - _clock_bat_timer > 30000) {
                 _clock_bat_timer = millis();
                 drawStatusBar(); // update clock and battery status each 30s
             }
         }
 
+        bool openQuick = false;
+#ifdef ORCA_COMPANION_AVAILABLE
+        if (dashboard) {
+            if (check(EscPress)) {
+                check(SelPress); // Ignore a simultaneous select from a cancelled power-off chord.
+                index = int(options.size()) - 1; // Jump to the pinned Quick Settings row.
+                openQuick = true;
+                redraw = true;
+            }
+            dashboard->paint(options, index, redraw);
+        }
+#endif
         if (redraw) {
             menuOptionType = menuType; // updates menutype to the remote controller
             menuOptionLabel = subText;
@@ -658,8 +671,8 @@ int loopOptions(
             for (auto &opt : options) opt.hovered = false;
             options[index].hovered = true;
 
-            bool renderedByLambda = false;
-            if (options[index].hover)
+            bool renderedByLambda = dashboard != nullptr;
+            if (!dashboard && options[index].hover)
                 renderedByLambda = options[index].hover(options[index].hoverPointer, true);
 
             if (!renderedByLambda) {
@@ -860,9 +873,10 @@ int loopOptions(
                         );
                     vTaskDelay(10 / portTICK_RATE_MS);
                 }
-                tft.drawArc(
-                    tftWidth / 2, tftHeight / 2, 25, 15, 0, 360, bruceConfig.bgColor, bruceConfig.bgColor
-                );
+                if (!dashboard)
+                    tft.drawArc(
+                        tftWidth / 2, tftHeight / 2, 25, 15, 0, 360, bruceConfig.bgColor, bruceConfig.bgColor
+                    );
                 LongPress = false;
 #endif
                 if (millis() - _tmp > 700) { // longpress detected to exit
@@ -895,14 +909,28 @@ int loopOptions(
         // Allow a short grace period for the user to release the button first.
         static const unsigned long MENU_SELECT_IGNORE_MS = 600; // ms to ignore SEL after menu opens
 
-        if (forceMenuOption >= 0 || (millis() - menuOpenTs > MENU_SELECT_IGNORE_MS && check(SelPress))) {
-            uint16_t chosen = index;
+        if (dashboard && millis() - menuOpenTs <= MENU_SELECT_IGNORE_MS) check(SelPress);
+        if (openQuick || forceMenuOption >= 0 || (millis() - menuOpenTs > MENU_SELECT_IGNORE_MS && check(SelPress))) {
+            uint16_t chosen = openQuick ? options.size() - 1 : index;
             if (forceMenuOption >= 0) {
                 chosen = forceMenuOption;
                 forceMenuOption = -1; // reset SerialCommand navigation option
                 Serial.print("Forcely ");
             }
             if (chosen >= options.size() || !options[chosen].enabled) continue;
+#ifdef ORCA_COMPANION_AVAILABLE
+            if (dashboard && chosen == options.size() - 1) {
+                index = chosen;
+                const int launch = dashboard->quickSettings(options, idle);
+                if (!dashboard->ready()) break; // Re-enter begin() with the native fallback available.
+                redraw = true;
+                if (launch < 0) continue;
+                chosen = index = launch;
+            }
+            if (dashboard) {
+                dashboard->beforeLaunch(options[chosen]);
+            }
+#endif
             Serial.println("Selected: " + String(options[chosen].label));
 #ifdef ORCA_COMPANION_AVAILABLE
             idle.leave(); // A nested menu must acquire display ownership independently.
@@ -1040,8 +1068,13 @@ Opt_Coord drawOptions(
 
     tft.drawPixel(0, 0, bruceConfig.bgColor);
     if (firstRender) {
+#ifdef ORCA_COMPANION_AVAILABLE
+        tft.fillRect(boxX, boxTopY, boxW, boxH, bgcolor);
+        tft.drawRect(boxX, boxTopY, boxW, boxH, selcolor);
+#else
         tft.fillRoundRect(boxX, boxTopY, boxW, boxH, 5, bgcolor);
         tft.drawRoundRect(boxX, boxTopY, boxW, boxH, 5, fgcolor);
+#endif
     } else if (init != last_init) {
         tft.fillRect(boxX + 2, contentTopY, boxW - 4, totalRows * rowHeightPx, bgcolor);
     }
@@ -1089,6 +1122,15 @@ Opt_Coord drawOptions(
             options[i].y = cursorY;
             options[i].w = boxW;
             options[i].h = FM * LH + 4;
+#ifdef ORCA_COMPANION_AVAILABLE
+            // Keep the active fill independent of file/option-specific colors.
+            // The marquee below uses the same dark ink and accent as the first paint.
+            const uint16_t highlightColor = fgcolor;
+            if (i == last_index || i == index) {
+                tft.fillRect(boxX + 2, cursorY + 2, boxW - 4, rowHeightPx - 2,
+                             i == index ? highlightColor : bgcolor);
+            }
+#else
             // Erase previously highlited element,
             if (i == last_index) {
                 tft.fillRoundRect(boxX + 2, cursorY + 2, boxW - 4, FM * LH + 2, 3, bruceConfig.bgColor);
@@ -1097,6 +1139,7 @@ Opt_Coord drawOptions(
                 uint16_t highlightColor = options[i].hasColor ? options[i].color : bruceConfig.priColor;
                 tft.fillRoundRect(boxX + 2, cursorY + 2, boxW - 4, FM * LH + 2, 3, highlightColor);
             }
+#endif
 
             if (options[i].selected) tft.setTextColor(selcolor, bgcolor); // if selected, change Text color
             else if (options[i].hasColor) tft.setTextColor(options[i].color, bgcolor);
@@ -1109,7 +1152,11 @@ Opt_Coord drawOptions(
                 coord.x = boxX + BORDER_OFFSET_FROM_SCREEN_EDGE + FM * LW;
                 coord.y = tft.getCursorY() + 4;
                 coord.size = (boxW - 10) / (LW * FM) - 1;
+#ifdef ORCA_COMPANION_AVAILABLE
+                coord.fgcolor = highlightColor;
+#else
                 coord.fgcolor = options[i].hasColor ? options[i].color : fgcolor;
+#endif
                 coord.bgcolor = bgcolor;
             } else text += " ";
             text += String(options[i].label) + "                                                      ";
@@ -1117,7 +1164,9 @@ Opt_Coord drawOptions(
 
             // Draw text with appropriate colors for selection
             if (i == index) {
+#ifndef ORCA_COMPANION_AVAILABLE
                 uint16_t highlightColor = options[i].hasColor ? options[i].color : bruceConfig.priColor;
+#endif
                 tft.setTextColor(bgcolor, highlightColor);
             }
             tft.println(text.substring(0, (boxW - 10) / (LW * FM) - 1));
@@ -1180,8 +1229,19 @@ void drawSubmenu(int index, std::vector<Option> &options, const char *title) {
         bruceConfig.bgColor
     );
     tft.drawString(title, BORDER_PAD_X, STATUS_BAR_HEIGHT);
+#ifdef ORCA_COMPANION_AVAILABLE
+    tft.drawFastHLine(BORDER_PAD_X, STATUS_BAR_HEIGHT + LH * FP + 1,
+                      tftWidth - 2 * BORDER_PAD_X, bruceConfig.secColor);
+#endif
 
     int selectedTextSize = options[index].label.length() <= tftWidth / (LW * FG) - 1 ? FG : FM;
+#ifdef ORCA_COMPANION_AVAILABLE
+    constexpr int frameX = BORDER_OFFSET_FROM_SCREEN_EDGE + 2 + 6;
+    const int frameWidth = tftWidth - 2 * frameX;
+    // Reserve the frame stroke and two clear pixels on each side.
+    while (selectedTextSize > FP && int(options[index].label.length()) * LW * selectedTextSize > frameWidth - 6)
+        --selectedTextSize;
+#endif
     int selectedTextH = selectedTextSize * LH;
     int neighborTextH = FM * LH;
     int rowGap = FP * (LH / 2);
@@ -1236,12 +1296,16 @@ void drawSubmenu(int index, std::vector<Option> &options, const char *title) {
         bruceConfig.bgColor
     );
     tft.drawCentreString(options[index].label, tftWidth / 2, middle - selectedTextH / 2, SMOOTH_FONT);
+#ifdef ORCA_COMPANION_AVAILABLE
+    tft.drawRect(frameX, middle - rowClearH / 2, frameWidth, rowClearH, bruceConfig.priColor);
+#else
     tft.drawFastHLine(
         tftWidth / 2 - strlen(options[index].label.c_str()) * selectedTextSize * LW / 2,
         middle + selectedTextH / 2 + 1,
         strlen(options[index].label.c_str()) * selectedTextSize * LW,
         bruceConfig.priColor
     );
+#endif
 
     tft.setTextSize(FM);
     for (int k = 1; k <= neighbors; k++) {
@@ -1266,6 +1330,10 @@ void drawSubmenu(int index, std::vector<Option> &options, const char *title) {
         tftHeight,
         bruceConfig.bgColor
     );
+#ifdef ORCA_COMPANION_AVAILABLE
+    tft.drawFastVLine(tftWidth - 3, index * tftHeight / menuSize,
+                      max(1, int(tftHeight / menuSize)), bruceConfig.priColor);
+#else
     tft.fillRect(
         tftWidth - BORDER_OFFSET_FROM_SCREEN_EDGE,
         index * tftHeight / menuSize,
@@ -1273,6 +1341,7 @@ void drawSubmenu(int index, std::vector<Option> &options, const char *title) {
         tftHeight / menuSize,
         bruceConfig.priColor
     );
+#endif
 
 #if defined(HAS_TOUCH)
     tft.setTextColor(getColorVariation(bruceConfig.priColor), bruceConfig.bgColor);

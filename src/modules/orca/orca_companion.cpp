@@ -256,7 +256,15 @@ void MenuSession::leave() {
     owner.store(Owner::Free);
 }
 
-// Called only by the input task. Wait for the IDF click window as well as pin release.
+// Before the input task starts, leave the skip gesture to the normal IDF drain.
+bool bootSkipRequested() {
+    if (!down()) return false;
+    gesture.store(Gesture::Draining);
+    consumeWakeGesture(false, false);
+    return true;
+}
+
+// Wait for the IDF click window as well as pin release.
 bool consumeWakeGesture(bool pending, bool buttonsIdle) {
     static uint32_t lastDown = 0;
     const Gesture g = gesture.load();
@@ -377,11 +385,17 @@ void showSelector() {
     owner.store(Owner::Free);
 }
 
-bool MenuSession::showIfRequested() {
-    if (!owned || owner.load() != Owner::Requested) return false;
+bool MenuSession::showIfRequested(bool manual) {
+    if (!owned || (!manual && owner.load() != Owner::Requested)) return false;
+    // Finish the menu's select hold before arming wake. Leave the configured
+    // automatic dimmer untouched, including when automatic sleep is disabled.
+    if (manual) {
+        const uint32_t start = millis();
+        while (down() && millis() - start < 2000) vTaskDelay(pdMS_TO_TICKS(10));
+    }
     const uint32_t timeout = bruceConfig.dimmerSet * 1000u;
     inputLock();
-    const bool ready = timeout && millis() - previousMillis >= timeout && !isSleeping && !isScreenOff &&
+    const bool ready = (manual || (timeout && millis() - previousMillis >= timeout)) && !isSleeping && !isScreenOff &&
                        !dimmer && !AnyKeyPress && !down() && !isWebUIActive && forceMenuOption < 0 &&
                        interpreter_state <= 0 && gesture.load() == Gesture::Idle;
     if (ready) gesture.store(Gesture::Listening);
@@ -399,9 +413,9 @@ bool MenuSession::showIfRequested() {
     SleepCycle cycle;
     const uint32_t start = millis();
     uint32_t lastFrame = start - 40;
-    const auto canDraw = [] {
+    const auto canDraw = [manual] {
         return !AnyKeyPress && forceMenuOption < 0 && interpreter_state <= 0 && !isSleeping &&
-               !isScreenOff && !isWebUIActive && bruceConfig.dimmerSet;
+               !isScreenOff && !isWebUIActive && (manual || bruceConfig.dimmerSet);
     };
     bool buttonWake = false;
     while (canDraw()) {
@@ -427,7 +441,6 @@ bool MenuSession::showIfRequested() {
     previousMillis = millis();
     inputUnlock();
     const uint32_t wakeStart = millis();
-    if (!isSleeping && !isScreenOff) getBrightness();
     if (buttonWake) {
         // Let the input task drain the same gesture while the Orca dives.
         // Use elapsed time so a slow display skips frames instead of delaying wake.
@@ -441,6 +454,13 @@ bool MenuSession::showIfRequested() {
             }
             vTaskDelay(pdMS_TO_TICKS(10));
         }
+    }
+    if (!isSleeping && !isScreenOff) {
+        // Give the backlight a fresh low-to-PWM transition even at 100% duty.
+        // The normal brightness curve has a nonzero minimum, even at 0%.
+        ledcWrite(TFT_BL, 0);
+        delay(3);
+        setBrightness(bruceConfig.bright, false);
     }
     owner.store(Owner::Menu);
     return true;

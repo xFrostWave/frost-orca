@@ -1,6 +1,14 @@
 #include "ble_common.h"
 #include "core/mykeyboard.h"
 #include "core/radio_mem.h"
+#ifdef ORCA_RADIO_GUARD
+#include <atomic>
+#ifdef USING_NIMBLE_ARDUINO_HEADERS
+#include <nimble/porting/nimble/include/nimble/nimble_port.h>
+#else
+#include <nimble/nimble_port.h>
+#endif
+#endif
 #include "core/ram_profile.h"
 #include "core/utils.h"
 #include "core/wifi/wifi_common.h"
@@ -90,6 +98,63 @@ static AdvertisedDeviceCallbacks g_scanCallbacks;
 
 static bool is_ble_inited = false;
 
+#ifdef ORCA_RADIO_GUARD
+namespace {
+// NimBLEScan::stop() can delete the very device being delivered to Echo.
+// Serialize it behind the last GAP callback on the NimBLE host task.
+ble_npl_event stopEvent{};
+std::atomic<bool> stopping{false};
+
+void stopOnHost(ble_npl_event *event) {
+    auto *scan = static_cast<NimBLEScan *>(ble_npl_event_get_arg(event));
+    scan->setScanCallbacks(nullptr);
+    scan->stop();
+    if (ble_gap_adv_active()) ble_gap_adv_stop();
+    if (!ble_gap_disc_active()) {
+        scan->clearResults();
+        scan->setMaxResults(0xff);
+    }
+    stopping.store(false);
+}
+} // namespace
+
+bool bleSessionBusy() {
+    if (stopping.load() || BLEConnected || pBLEScan) return true;
+#ifndef LITE_VERSION
+    if (BLEStateManager::isBLEActive() || BLEStateManager::getActiveClientCount()) return true;
+#endif
+    if (!NimBLEDevice::isInitialized()) return radioBtActive();
+    if (esp_bt_controller_get_status() != ESP_BT_CONTROLLER_STATUS_ENABLED) return true;
+    auto *server = NimBLEDevice::getServer();
+    return ble_gap_disc_active() || ble_gap_adv_active() || ble_gap_conn_active() ||
+           NimBLEDevice::getCreatedClientCount() || (server && server->getConnectedCount());
+}
+
+bool bleEndSession(NimBLEScan *scan) {
+    if (!NimBLEDevice::isInitialized()) return !radioBtActive();
+    if (scan) {
+        if (stopping.exchange(true)) return false;
+        ble_npl_event_init(&stopEvent, stopOnHost, scan);
+        ble_npl_eventq_put(nimble_port_get_dflt_eventq(), &stopEvent);
+        const uint32_t start = millis();
+        while (stopping.load() && millis() - start < 500) delay(5);
+        if (stopping.load()) return false; // Never destroy a live host or reuse a queued event.
+        ble_npl_event_deinit(&stopEvent);
+        if (scan == pBLEScan) pBLEScan = nullptr;
+    }
+    // Quick Settings owns only an idle host. Don't allocate a scanner or
+    // advertiser just to check for activity, or steal another profile.
+    if (bleSessionBusy() || !NimBLEDevice::deinit(false)) return false;
+    is_ble_inited = false;
+    const uint32_t start = millis();
+    do {
+        delay(20); // Give the idle task a chance to reclaim the host stack.
+        if (!radioBtActive()) return true;
+    } while (millis() - start < 500);
+    return false;
+}
+#endif
+
 void stopBLEStack() {
     if (pBLEScan) {
         pBLEScan->stop();
@@ -139,7 +204,12 @@ bool ble_scan_setup() {
 
     RAM_LOG("ble-scan pre-init");
 
-    // FIX: Always try to init - if already init'd, it's a no-op
+#ifdef ORCA_RADIO_GUARD
+    if (const char *error = radioStartIdleBle()) {
+        frostUI::reportRadioError(error, true);
+        return false;
+    }
+#else
     if (!radioHasMemForBle()) {
         displayError("Low RAM: free WiFi/SD first", true);
         returnToMenu = true;
@@ -147,20 +217,29 @@ bool ble_scan_setup() {
     }
 
     BLEDevice::init("");
+#endif
     is_ble_inited = true;
 
     RAM_LOG("ble-scan post-init");
     pBLEScan = BLEDevice::getScan();
     if (!pBLEScan) {
+#ifdef ORCA_RADIO_GUARD
+        bleEndSession(nullptr);
+#endif
         displayError("Failed to get scan object", true);
         return false;
     }
 
     pBLEScan->setScanCallbacks(&g_scanCallbacks);
+#ifdef ORCA_RADIO_GUARD
+    pBLEScan->setMaxResults(ORCA_BLE_SCAN_LIMIT);
+    pBLEScan->setDuplicateFilter(true);
+#else
+    pBLEScan->setDuplicateFilter(false);
+#endif
     pBLEScan->setActiveScan(true);
     pBLEScan->setInterval(SCAN_INT);
     pBLEScan->setWindow(SCAN_WINDOW);
-    pBLEScan->setDuplicateFilter(false);
 
     esp_read_mac(sta_mac, ESP_MAC_BT);
 
@@ -182,6 +261,7 @@ void ble_scan() {
     displayTextLine("Scanning..");
 
     options = {};
+#ifndef ORCA_RADIO_GUARD
     options.reserve(MAX_DISPLAY_DEVICES);
 
     bool bleWasActiveBefore = BLEConnected || (BLEDevice::getServer() != nullptr);
@@ -194,6 +274,15 @@ void ble_scan() {
         displayError("Failed to init BLE scan");
         return;
     }
+#else
+    if (!ble_scan_setup()) return;
+    if (const char *error = radioBleScanError(true)) {
+        const bool closed = bleEndSession(pBLEScan);
+        frostUI::reportRadioError(error, true);
+        if (!closed) frostUI::notify("BLE stop failed", frostUI::Severity::Err);
+        return;
+    }
+#endif
 
     pBLEScan->clearResults();
 
@@ -226,13 +315,28 @@ void ble_scan() {
             }
         }
 
+#ifndef ORCA_RADIO_GUARD
         if (options.size() >= MAX_DISPLAY_DEVICES) { options.emplace_back("... and more devices", nullptr); }
+#endif
     } catch (...) {
+#ifdef ORCA_RADIO_GUARD
+        options.clear();
+        const bool closed = bleEndSession(pBLEScan);
+        displayError(closed ? "BLE scan error" : "BLE stop failed", true);
+#else
         displayError("BLE scan error");
         pBLEScan->clearResults();
+#endif
         return;
     }
 
+#ifdef ORCA_RADIO_GUARD
+    if (!bleEndSession(pBLEScan)) {
+        options.clear();
+        displayError("BLE stop failed", true);
+        return;
+    }
+#else
     if (pBLEScan) { pBLEScan->stop(); }
 
     if (!bleWasActiveBefore) {
@@ -243,6 +347,7 @@ void ble_scan() {
 #endif
     }
 
+#endif
     if (!options.empty()) {
         addOptionToMainMenu();
         loopOptions(options);

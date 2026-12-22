@@ -19,6 +19,18 @@
 #include <stddef.h>
 #include "core/wifi/wifi_common.h"
 #include <WiFi.h>
+#include "modules/orca/orca_core.h"
+#if defined(ORCA_CORE_AVAILABLE) && defined(BUTTONS_IDF_COMPONENT)
+#define ORCA_RADIO_GUARD
+#include "modules/orca/ui/orca_notify.h"
+constexpr uint8_t ORCA_BLE_SCAN_LIMIT = 32;
+#include <stdio.h>
+#include <NimBLEDevice.h>
+#include <NimBLEScan.h>
+#include <esp_bt.h>
+bool bleSessionBusy();
+bool bleEndSession(NimBLEScan *scan);
+#endif
 
 // Largest contiguous DMA-capable internal block, in bytes. This is the number
 // that gates Wi-Fi/BLE controller init.
@@ -35,6 +47,65 @@ constexpr size_t RADIO_WIFI_MIN_DMA_BLOCK = 15 * 1024;
 // the heap ~64 kB more when the check fails.
 constexpr size_t RADIO_BLE_MIN_DMA_BLOCK = 48 * 1024;
 
+#ifdef ORCA_RADIO_GUARD
+// Only a running, Wi-Fi-exclusive BLE host has already paid the stack cost.
+static inline bool radioDmaFits(const multi_heap_info_t &dma, bool warmBle) {
+    return dma.total_free_bytes >= (warmBle ? 56u : 80u) * 1024 &&
+           dma.largest_free_block >= (warmBle ? 12u : 24u) * 1024;
+}
+
+static inline const char *radioDmaError(bool warmBle) {
+    multi_heap_info_t dma{};
+    heap_caps_get_info(&dma, MALLOC_CAP_DMA);
+    if (radioDmaFits(dma, warmBle)) return nullptr;
+    // The panel keeps the notice across frames. Capture before teardown frees DMA.
+    static char warning[24];
+    snprintf(warning, sizeof(warning), "Low DMA %u/%uK",
+             unsigned(dma.total_free_bytes / 1024), unsigned(dma.largest_free_block / 1024));
+    return warning;
+}
+
+static inline bool radioBtActive() {
+    return NimBLEDevice::isInitialized() || esp_bt_controller_get_status() != ESP_BT_CONTROLLER_STATUS_IDLE;
+}
+
+// A second stack's allocation cost cannot be predicted from the pre-init
+// snapshot. Leave the user's other radio alone and request an explicit OFF.
+static inline const char *radioBleScanError(bool requireHost = false) {
+    if (WiFi.getMode() != WIFI_MODE_NULL || xTaskGetHandle("wifiConnectTask")) return "Turn off Wi-Fi";
+    const bool warm = NimBLEDevice::isInitialized();
+    const auto controller = esp_bt_controller_get_status();
+    if (warm && controller != ESP_BT_CONTROLLER_STATUS_ENABLED) return "BLE busy";
+    if (!warm && (requireHost || controller != ESP_BT_CONTROLLER_STATUS_IDLE)) return "BLE busy";
+    return radioDmaError(warm);
+}
+
+static inline const char *radioWifiScanError() {
+    if (radioBtActive()) return "Turn off BLE";
+    return radioDmaError(false);
+}
+
+// Only start a cold controller we own. A controller without a NimBLE host
+// may be transitioning or owned elsewhere; don't initialize it a second time.
+static inline const char *radioStartIdleBle() {
+    if (const char *error = radioBleScanError()) return error;
+    if (bleSessionBusy()) return "BLE busy";
+    if (NimBLEDevice::isInitialized() || NimBLEDevice::init("")) return nullptr;
+    if (esp_bt_controller_get_status() == ESP_BT_CONTROLLER_STATUS_INITED) esp_bt_controller_deinit();
+    return "BLE init failed";
+}
+#endif
+
+static inline bool radioBleDmaReady() {
+#ifdef ORCA_RADIO_GUARD
+    multi_heap_info_t dma{};
+    heap_caps_get_info(&dma, MALLOC_CAP_DMA);
+    return radioDmaFits(dma, false);
+#else
+    return radioLargestDmaBlock() >= RADIO_BLE_MIN_DMA_BLOCK;
+#endif
+}
+
 // SDR bank hand-off (implemented in modules/wifi/sdr.cpp): the SDR engine's
 // 64 KiB SRAM bank is kept out of the heap behind a fence allocation so the IQ
 // record/jammer can always start; when a radio bring-up finds the heap too
@@ -49,21 +120,27 @@ static inline void sdrBankHeapInit() {}
 #endif
 
 static inline bool radioHasMemForWifi() {
+#ifdef ORCA_RADIO_GUARD
+    return !radioWifiScanError();
+#else
     if (radioLargestDmaBlock() >= RADIO_WIFI_MIN_DMA_BLOCK) return true;
     // Heap looks tight: hand the SDR bank back to the heap before Wi-Fi init
     sdrBankHeapInit();
     sdrBankReleaseForRadio();
     return radioLargestDmaBlock() >= RADIO_WIFI_MIN_DMA_BLOCK;
+#endif
 }
 
 static inline bool radioHasMemForBle() {
-    // return true; // uncomment to disable it
-    if (radioLargestDmaBlock() >= RADIO_BLE_MIN_DMA_BLOCK) return true;
+#ifdef ORCA_RADIO_GUARD
+    return radioBleDmaReady(); // Never erase stored AP credentials on a rejected scan.
+#else
+    if (radioBleDmaReady()) return true;
 
     // Not enough DMA memory - first hand the SDR bank back to the heap
     sdrBankHeapInit();
     sdrBankReleaseForRadio();
-    if (radioLargestDmaBlock() >= RADIO_BLE_MIN_DMA_BLOCK) {
+    if (radioBleDmaReady()) {
         return true;
     }
 
@@ -81,15 +158,16 @@ static inline bool radioHasMemForBle() {
     }
 
     // Recheck after freeing WiFi
-    if (radioLargestDmaBlock() >= RADIO_BLE_MIN_DMA_BLOCK) {
+    if (radioBleDmaReady()) {
         Serial.printf("[RAM] WiFi freed, DMA block: %d bytes\n", radioLargestDmaBlock());
         return true;
     }
 
     // Still not enough - return false, caller shows error
-    Serial.printf("[RAM] Still only %d bytes DMA block, minimum %d needed\n",
-                  radioLargestDmaBlock(), RADIO_BLE_MIN_DMA_BLOCK);
+    Serial.printf("[RAM] BLE: DMA free/max %u/%u bytes\n",
+                  unsigned(heap_caps_get_free_size(MALLOC_CAP_DMA)), unsigned(radioLargestDmaBlock()));
     return false;
+#endif
 }
 
 #endif // __RADIO_MEM_H__
