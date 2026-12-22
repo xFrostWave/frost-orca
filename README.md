@@ -21,16 +21,21 @@
 
 ## Showcase / Ekran Görüntüleri
 
-<!-- Fotoğraf veya GIF eklemek için dosyaları `media/orca/` klasörüne atıp aşağıdaki satırların yorum işaretlerini kaldırabilirsin -->
-<!--
-<p align="center">
-  <img src="media/orca/boot.gif" alt="FROST // ORCA Boot" width="320" />
-  <img src="media/orca/sonar_1d.jpg" alt="Orca Sonar 1D-CSI" width="320" />
-  <img src="media/orca/sonar_2d.jpg" alt="Orca Sonar 2D-MAP" width="320" />
-</p>
--->
+**Dashboard & Quick Settings · Ana Panel ve Hızlı Ayarlar**
 
-> **Coming soon:** Device photos & live `Orca Sonar` demo GIFs will be added here (`media/orca/`).
+<p align="center">
+  <img src="media/orca/dashboard-themes.png" alt="Orca Dashboard in Arctic, Aurora, Crimson, Toxic, Albino and Ember" width="49%" />
+  <img src="media/orca/quick-settings.png" alt="Quick Settings, Favorites, Recent and System Info" width="49%" />
+</p>
+
+**Dynamic Orca Mascots · Modüle Göre Değişen Orca Animasyonları**
+
+<p align="center">
+  <img src="media/orca/module-mascots.png" alt="Orca reacting to Wi-Fi, BLE, RF, RFID, IR, Files and other menu selections" width="100%" />
+</p>
+
+*These v2.0.0 development previews predate the final Aurora colors and Notification Center.*<br>
+*Bu önizlemeler v2.0.0 geliştirilirken Aurora renkleri güncellenmeden ve Bildirim Merkezi eklenmeden önce hazırlandı.*
 
 ---
 
